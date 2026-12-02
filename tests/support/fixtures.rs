@@ -274,6 +274,55 @@ pub fn sparse_counter() -> (TempDir, Arc<BlockSet>) {
 }
 
 
+/// Four series of one metric with constant, distinct values for the ten-minute
+/// span, plus one series of a second metric.
+///
+/// ```text
+/// node_load{job="api", instance="a"} = 1
+/// node_load{job="api", instance="b"} = 2
+/// node_load{job="web", instance="c"} = 4
+/// node_load{job="web", instance="d"} = 8
+/// node_load_other{job="api", instance="a"} = 100
+/// ```
+///
+/// Constant values make an instant aggregation at any step predictable without
+/// involving the lookback logic that P2.2 already covers.
+pub fn aggregation_set() -> (TempDir, Arc<BlockSet>) {
+    let dir = TempDir::new("aggregation");
+    let constant = |value: f64| -> Vec<(i64, f64)> {
+        (0..10).map(|i| (TS + i * MINUTE, value)).collect()
+    };
+
+    let spec = BlockSpec::new("01NNNNNNNNNNNNNNNNNNNNNNNN", TS, TS + 10 * MINUTE)
+        .series(SeriesSpec::new(
+            &[("__name__", "node_load"), ("job", "api"), ("instance", "a")],
+            &constant(1.0),
+        ))
+        .series(SeriesSpec::new(
+            &[("__name__", "node_load"), ("job", "api"), ("instance", "b")],
+            &constant(2.0),
+        ))
+        .series(SeriesSpec::new(
+            &[("__name__", "node_load"), ("job", "web"), ("instance", "c")],
+            &constant(4.0),
+        ))
+        .series(SeriesSpec::new(
+            &[("__name__", "node_load"), ("job", "web"), ("instance", "d")],
+            &constant(8.0),
+        ))
+        .series(SeriesSpec::new(
+            &[
+                ("__name__", "node_load_other"),
+                ("job", "api"),
+                ("instance", "a"),
+            ],
+            &constant(100.0),
+        ));
+    write_block(dir.path(), &spec);
+    let set = open(dir.path()).expect("open aggregation set");
+    (dir, set)
+}
+
 /// Path of the block Prometheus wrote, copied from `tsdb-reader`'s test data.
 ///
 /// It holds `diff_float_a`, `diff_float_b`, `diff_hist_int` and
