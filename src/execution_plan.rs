@@ -144,6 +144,17 @@ impl TsdbScanExec {
         // poll: a plan that is accepted but never runs is a bug report waiting
         // to happen.
         crate::source::select_request(&matchers, hints)?;
+        // Contiguous partitioning needs the number of series to cut the range,
+        // and a streaming scan does not know it before the last series has been
+        // emitted. Round-robin assigns by index alone, so it is the only scheme
+        // this plan can honour without a counting pass.
+        if partitions.strategy() != crate::partition::PartitionStrategy::RoundRobin {
+            return Err(Error::InvalidQuery(
+                "TsdbScanExec supports round-robin partitioning only; contiguous partitioning \
+                 needs a series count that a streaming scan does not have"
+                    .into(),
+            ));
+        }
         let schema = projection.schema();
         let eq = EquivalenceProperties::new(Arc::clone(&schema));
         let properties = Arc::new(PlanProperties::new(
@@ -159,7 +170,10 @@ impl TsdbScanExec {
             projection,
             partitions,
             page_series: page_series.max(1),
-            batch_series: 1,
+            // One series per batch would mean one tiny batch per series; 64 keeps
+            // a batch large enough to be worth passing downstream while staying
+            // far below the row cap for a normal window.
+            batch_series: 64,
             max_rows: max_rows.max(1),
             options,
             properties,

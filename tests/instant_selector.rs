@@ -280,12 +280,12 @@ fn a_matcher_that_only_matches_the_empty_string_is_an_error() {
 fn values_of_all_four_series_are_reported_independently() {
     let (_dir, set) = fixtures::simple_set();
     // No matcher at all: every series in the block.
-    let all = values(instant(&set, "{__name__=~\".+\"}", TS + 1 * MINUTE).unwrap());
+    let all = values(instant(&set, "{__name__=~\".+\"}", TS + MINUTE).unwrap());
     assert_eq!(all, vec![200.0, 1.0, 11.0], "counter, then up api/web");
 
     // A different metric name selects one series.
     assert_eq!(
-        single(instant(&set, "http_requests_total", TS + 1 * MINUTE).unwrap()),
+        single(instant(&set, "http_requests_total", TS + MINUTE).unwrap()),
         200.0
     );
 }

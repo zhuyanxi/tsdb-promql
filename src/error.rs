@@ -77,10 +77,9 @@ impl Error {
     /// True when the query was cancelled, in which case the caller normally
     /// stops the whole query instead of recording a failure.
     pub fn is_cancelled(&self) -> bool {
-        match self {
-            Error::Cancelled => true,
-            Error::BlockSet(tsdb_blockset::Error::Cancelled) => true,
-            _ => false,
-        }
+        matches!(
+            self,
+            Error::Cancelled | Error::BlockSet(tsdb_blockset::Error::Cancelled)
+        )
     }
 }

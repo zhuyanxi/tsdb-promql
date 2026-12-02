@@ -204,6 +204,27 @@ fn an_out_of_range_partition_is_a_plan_error() {
 }
 
 #[test]
+fn contiguous_partitioning_is_refused_with_a_reason() {
+    let (_dir, set) = fixtures::simple_set();
+    let error = TsdbScanExec::try_new(
+        set,
+        Vec::new(),
+        SelectHints::instant(support::TS, support::TS),
+        Projection::Float,
+        // Needs a series count the streaming scan does not have.
+        tsdb_promql::partition::PartitionScheme::contiguous(2),
+        64,
+        1024,
+        ScanOptions::default(),
+    )
+    .expect_err("contiguous partitioning must be refused");
+    assert!(
+        error.to_string().contains("round-robin"),
+        "the message must say what to use instead: {error}"
+    );
+}
+
+#[test]
 fn an_invalid_regex_fails_when_the_plan_is_built() {
     let (_dir, set) = fixtures::simple_set();
     let error = TsdbScanExec::try_new(
@@ -216,8 +237,7 @@ fn an_invalid_regex_fails_when_the_plan_is_built() {
         1024,
         ScanOptions::default(),
     )
-    .err()
-    .expect("an invalid regex must not produce a plan");
+    .expect_err("an invalid regex must not produce a plan");
     assert!(matches!(error, Error::BlockSet(_)), "{error}");
 }
 
@@ -264,7 +284,7 @@ fn the_scan_never_emits_a_batch_of_the_wrong_kind() {
     // float projection cannot represent them: the scan must refuse, naming the
     // reason, instead of dropping those series. (The error crosses the
     // DataFusion boundary as a message, so it is checked as one.)
-    let error = collect_partition(&exec, 0).err().expect("must refuse");
+    let error = collect_partition(&exec, 0).expect_err("must refuse");
     let message = error.to_string();
     assert!(message.contains("another kind"), "{message}");
     assert!(message.contains("unsupported"), "{message}");
@@ -298,7 +318,7 @@ fn a_histogram_projection_reads_the_histogram_series() {
             .as_any()
             .downcast_ref::<arrow::array::UInt64Array>()
             .unwrap();
-        assert!(counts.len() > 0);
+        assert!(!counts.is_empty());
         let max = counts.iter().flatten().max().unwrap();
         assert!(max > (1u64 << 53), "counts above 2^53 survive, got {max}");
     }
@@ -323,7 +343,7 @@ fn a_cancelled_scan_reports_cancelled_through_the_stream() {
     )
     .expect("plan");
 
-    let error = collect_partition(&exec, 0).err().expect("must be cancelled");
+    let error = collect_partition(&exec, 0).expect_err("must be cancelled");
     assert!(error.to_string().contains("cancelled"), "{error}");
 }
 

@@ -269,13 +269,13 @@ pub fn parse_test_file(name: &str, text: &str) -> Result<TestFile> {
         }
         let trimmed = line.trim();
 
-        if trimmed.starts_with("load ") {
+        if let Some(rest) = trimmed.strip_prefix("load ") {
             // A second `load` block in one file is legal Prometheus but not
             // supported here; refusing is better than merging silently.
             if load_step_seen {
                 return Err(parse_error(index, "only one `load` block per file is supported"));
             }
-            load_step_ms = parse_duration(trimmed["load ".len()..].trim())
+            load_step_ms = parse_duration(rest.trim())
                 .ok_or_else(|| parse_error(index, "cannot parse the load step"))?;
             if load_step_ms <= 0 {
                 return Err(parse_error(index, "the load step must be positive"));

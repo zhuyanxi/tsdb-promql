@@ -254,8 +254,7 @@ fn a_read_failure_fails_the_scan_instead_of_returning_less_data() {
             &[],
             SelectHints::range(support::TS, support::TS + 10 * support::MINUTE, 0),
         )
-        .err()
-        .expect("a block without a label space must not be skipped silently");
+        .expect_err("a block without a label space must not be skipped silently");
     assert!(matches!(error, Error::BlockSet(_)), "{error}");
     assert!(
         error.to_string().contains("0100000000000000000000000A"),
@@ -419,8 +418,7 @@ fn an_invalid_regex_fails_at_scan_time() {
             &[LabelMatcher::regex("job", "a[")],
             SelectHints::instant(support::TS, support::TS),
         )
-        .err()
-        .expect("an invalid regex must not be accepted");
+        .expect_err("an invalid regex must not be accepted");
     assert!(matches!(error, Error::BlockSet(_)), "{error}");
     assert_eq!(set.active_queries(), 0, "no query slot is leaked");
 }

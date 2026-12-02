@@ -274,7 +274,7 @@ fn values_inside_a_window_keep_their_order_and_their_values() {
 #[test]
 fn a_window_selector_keeps_the_outer_labels() {
     let (_dir, set) = fixtures::simple_set();
-    let result = instant(&set, "up[1m]", TS + 1 * MINUTE).unwrap();
+    let result = instant(&set, "up[1m]", TS + MINUTE).unwrap();
     // Both series are present, each with exactly the point at TS+1m.
     assert_eq!(result.len(), 2);
     let series = matrix(result);
@@ -284,5 +284,5 @@ fn a_window_selector_keeps_the_outer_labels() {
     assert_eq!(series[1].1, vec![(TS + MINUTE, "11".to_string())]);
     assert_eq!(series[0].1, vec![(TS + MINUTE, "1".to_string())]);
     // And the instant selector over the same data agrees on the values.
-    assert_eq!(values(instant(&set, "up", TS + 1 * MINUTE).unwrap()), vec![1.0, 11.0]);
+    assert_eq!(values(instant(&set, "up", TS + MINUTE).unwrap()), vec![1.0, 11.0]);
 }

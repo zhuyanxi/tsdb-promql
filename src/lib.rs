@@ -23,7 +23,7 @@
 //! * [`schema`] / [`sample_adapter`] — the Arrow contract, lossless for
 //!   timestamps, values and integer histogram counts;
 //! * [`partition`] — how series are split over partitions without splitting one;
-//! * [`parse`] — the panic-safe front door to `promql-rs` (gap G1);
+//! * [`parse`](mod@parse) — the panic-safe front door to `promql-rs` (gap G1);
 //! * [`execution_plan`] — a DataFusion `ExecutionPlan` over the block set;
 //! * [`conformance`] — a runner for Prometheus `.test` files that produces a
 //!   machine-readable report;
