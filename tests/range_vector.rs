@@ -9,7 +9,7 @@
 mod support;
 
 use support::fixtures;
-use support::query::{instant, matrix, range, single, values, vector};
+use support::query::{instant, matrix, range, values};
 use tsdb_promql::query::{Query, QueryResult};
 
 const MINUTE: i64 = support::MINUTE;

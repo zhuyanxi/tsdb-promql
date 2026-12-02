@@ -323,6 +323,74 @@ pub fn aggregation_set() -> (TempDir, Arc<BlockSet>) {
     (dir, set)
 }
 
+
+/// A float series that ends with a Prometheus stale marker.
+///
+/// ```text
+/// up{job="api"}  0 1 2 STALE          (one sample per minute)
+/// up{job="web"}  10 11 12 13 14       (keeps going)
+/// ```
+///
+/// A stale marker is a float sample whose value is the reserved NaN payload, so
+/// the block writer produces a real one; the reader has to hand it over
+/// untouched for the marker to be recognisable.
+pub fn float_stale_set() -> (TempDir, Arc<BlockSet>) {
+    let dir = TempDir::new("float_stale");
+    let stale = f64::from_bits(tsdb_reader::chunkenc::STALE_NAN_BITS);
+    let api = vec![
+        (TS, 0.0),
+        (TS + MINUTE, 1.0),
+        (TS + 2 * MINUTE, 2.0),
+        (TS + 3 * MINUTE, stale),
+    ];
+    let web: Vec<(i64, f64)> = (0..5)
+        .map(|i| (TS + i * MINUTE, 10.0 + i as f64))
+        .collect();
+    let spec = BlockSpec::new("01PPPPPPPPPPPPPPPPPPPPPPPP", TS, TS + 5 * MINUTE)
+        .series(SeriesSpec::new(
+            &[("__name__", "up"), ("job", "api")],
+            &api,
+        ))
+        .series(SeriesSpec::new(
+            &[("__name__", "up"), ("job", "web")],
+            &web,
+        ));
+    write_block(dir.path(), &spec);
+    let set = open(dir.path()).expect("open stale set");
+    (dir, set)
+}
+
+/// Three blocks holding the same three series, one minute apart.
+///
+/// Used for the identity guarantee: one label set must produce one series and
+/// one id per query, no matter how many blocks contribute.
+pub fn three_blocks() -> (TempDir, Arc<BlockSet>) {
+    let dir = TempDir::new("three_blocks");
+    for (index, ulid) in [
+        "01QQQQQQQQQQQQQQQQQQQQQQQ0",
+        "01QQQQQQQQQQQQQQQQQQQQQQQ1",
+        "01QQQQQQQQQQQQQQQQQQQQQQQ2",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let start = TS + index as i64 * 3 * MINUTE;
+        let samples: Vec<(i64, f64)> = (0..3)
+            .map(|i| (start + i * MINUTE, (index as i64 * 3 + i) as f64))
+            .collect();
+        let mut spec = BlockSpec::new(ulid, start, start + 3 * MINUTE);
+        for job in ["api", "web", "extra"] {
+            spec.push_series(SeriesSpec::new(
+                &[("__name__", "up"), ("job", job)],
+                &samples,
+            ));
+        }
+        write_block(dir.path(), &spec);
+    }
+    let set = open(dir.path()).expect("open three-block set");
+    (dir, set)
+}
+
 /// Path of the block Prometheus wrote, copied from `tsdb-reader`'s test data.
 ///
 /// It holds `diff_float_a`, `diff_float_b`, `diff_hist_int` and
