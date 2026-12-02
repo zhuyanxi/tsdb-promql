@@ -41,7 +41,7 @@ use tsdb_blockset::TimeRange;
 pub const DEFAULT_LOOKBACK_MS: i64 = 5 * 60 * 1000;
 
 /// What the selector looks like, which decides the width of the read window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SelectKind {
     /// `metric` / `metric offset 1h`: only the newest sample is needed.
     Instant,
@@ -56,7 +56,7 @@ pub enum SelectKind {
 ///
 /// `end_ms` is the last evaluation timestamp of the enclosing query, not the
 /// end of the read window: the window is derived from it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SelectHints {
     /// First evaluation timestamp, milliseconds since the epoch.
     pub start_ms: i64,

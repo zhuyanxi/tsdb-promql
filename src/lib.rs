@@ -24,7 +24,10 @@
 //!   timestamps, values and integer histogram counts;
 //! * [`partition`] — how series are split over partitions without splitting one;
 //! * [`parse`] — the panic-safe front door to `promql-rs` (gap G1);
-//! * [`execution_plan`] — a DataFusion `ExecutionPlan` over the block set.
+//! * [`execution_plan`] — a DataFusion `ExecutionPlan` over the block set;
+//! * [`query`] — a bounded reference evaluator for the PromQL subset this crate
+//!   supports, used to verify the adapter end to end (see `docs/baseline.md`,
+//!   decision D1).
 //!
 //! # Guarantees
 //!
@@ -47,14 +50,17 @@
 #![forbid(unsafe_code)]
 
 pub mod error;
+pub mod eval;
 pub mod execution_plan;
 pub mod hints;
 pub mod matcher_adapter;
 pub mod parse;
 pub mod partition;
+pub mod query;
 pub mod sample_adapter;
 pub mod schema;
 pub mod source;
+pub mod value;
 
 pub use error::{Error, Result};
 pub use execution_plan::{Projection, TsdbScanExec};
@@ -63,4 +69,6 @@ pub use matcher_adapter::{convert_matcher, matchers_from_selector, SelectorMatch
 pub use parse::parse_expression;
 pub use partition::{PartitionScheme, PartitionStrategy};
 pub use sample_adapter::{SampleBatch, SampleBatchBuilder};
+pub use query::{execute, parse, Query, QueryResult, MAX_RANGE_POINTS};
 pub use source::{BlockSetSource, ScanOptions, SeriesCursor, SeriesSource, SeriesSamples};
+pub use value::{InstantSample, RangeSeries, Value};
