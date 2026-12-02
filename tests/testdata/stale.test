@@ -1,0 +1,33 @@
+# A stale marker ends a series without inventing a value.
+
+load 1m
+  s{job="api"} 0 1 2 stale
+  s{job="web"} 10 11 12 13
+
+eval instant at 2m
+  s{job="api"}
+    s{job="api"} 2
+
+eval instant at 3m
+  s{job="api"}
+  expect no results
+
+# The marker does not affect the other series.
+eval instant at 3m
+  s{job="web"}
+    s{job="web"} 13
+
+# A range selector keeps the real points and drops the marker.
+eval instant at 3m
+  s{job="api"}[3m]
+    s{job="api"} 1 2
+
+# A window holding only the marker leaves no series at all.
+eval instant at 3m
+  s{job="api"}[1m]
+  expect no results
+
+# rate() over a window that ends at the marker still uses the real samples.
+eval instant at 3m
+  rate(s{job="api"}[3m])
+    s{job="api"} 0.016666666666666666

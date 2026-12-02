@@ -1,0 +1,25 @@
+# rate(), increase(), irate(), resets() on counters with and without a reset.
+
+load 1m
+  counter{job="api"} 0+10x10
+
+# Window (0m, 5m] holds 10,20,30,40,50:
+#   result 40, sampled 240s, avg 60s, toStart 60s, toZero 60s, toEnd 0
+#   factor (240+60)/240 = 1.25 ; rate = 40*1.25/300
+eval instant at 5m
+  rate(counter[5m])
+    counter{job="api"} 0.16666666666666666
+
+eval instant at 5m
+  increase(counter[5m])
+    counter{job="api"} 50
+
+# A symmetric window with the same shape, one point in.
+eval instant at 6m
+  increase(counter[5m])
+    counter{job="api"} 50
+
+# A range query over a rate: one value per step.
+eval range from 2m to 5m step 1m
+  increase(counter[2m])
+    counter{job="api"} 20 20 20 20

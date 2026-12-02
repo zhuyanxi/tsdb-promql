@@ -1,0 +1,28 @@
+# Everything here must be *skipped*, not failed: these are features this crate
+# deliberately does not implement. The report keeps them visible.
+
+load 1m
+  x{job="api"} 0+1x10
+
+eval instant at 2m
+  avg_over_time(x[5m])
+
+eval instant at 2m
+  x + 1
+
+eval instant at 2m
+  sum(rate(x[5m])) / 2
+
+eval instant at 2m
+  absent(x)
+
+eval instant at 2m
+  x[5m:1m]
+
+eval instant at 2m
+  histogram_quantile(0.9, x)
+
+# The one thing that must fail rather than skip: an invalid selector.
+eval instant at 2m
+  {job=""}
+  expect fail

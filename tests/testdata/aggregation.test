@@ -1,0 +1,78 @@
+# Aggregations over four series of one metric with distinct values.
+
+load 1m
+  m{job="api",instance="a"} 1+0x10
+  m{job="api",instance="b"} 2+0x10
+  m{job="web",instance="c"} 4+0x10
+  m{job="web",instance="d"} 8+0x10
+
+eval instant at 1m
+  sum(m)
+    {} 15
+
+eval instant at 1m
+  avg(m)
+    {} 3.75
+
+eval instant at 1m
+  min(m)
+    {} 1
+
+eval instant at 1m
+  max(m)
+    {} 8
+
+eval instant at 1m
+  count(m)
+    {} 4
+
+eval instant at 1m
+  group(m)
+    {} 1
+
+# mean 3.75, population variance 28.75/4 = 7.1875.
+eval instant at 1m
+  stdvar(m)
+    {} 7.1875
+
+eval instant at 1m
+  stddev(m)
+    {} 2.6809513236908994
+
+eval instant at 1m
+  sum by (job) (m)
+    {job="api"} 3
+    {job="web"} 12
+
+# `without` drops the metric name, so the two jobs do not collapse.
+eval instant at 1m
+  sum without (instance) (m)
+    {job="api"} 3
+    {job="web"} 12
+
+eval instant at 1m
+  topk(2, m)
+    m{job="web",instance="d"} 8
+    m{job="web",instance="c"} 4
+
+eval instant at 1m
+  bottomk(2, m)
+    m{job="api",instance="a"} 1
+    m{job="api",instance="b"} 2
+
+# Sorted 1,2,4,8: the median is (2+4)/2.
+eval instant at 1m
+  quantile(0.5, m)
+    {} 3
+
+eval instant at 1m
+  count_values("v", m)
+    {v="1"} 1
+    {v="2"} 1
+    {v="4"} 1
+    {v="8"} 1
+
+# A range query of an aggregation: one point per step.
+eval range from 0m to 2m step 1m
+  sum(m)
+    {} 15 15 15

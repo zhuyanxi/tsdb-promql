@@ -100,7 +100,8 @@ its own "not supported yet" path instead of showing an empty graph.
 
 * `tests/conformance.rs` runs `.test` files (Prometheus' own format) through the
   evaluator and writes a machine-readable report with pass / fail / skip counts;
-* `docs/conformance.md` is generated from that report and committed, so a change
-  in the supported surface shows up as a diff;
+* `docs/conformance.md` is generated from that report and committed
+  (`UPDATE_CONFORMANCE=1 cargo test --test conformance`), so a change in the
+  supported surface shows up as a diff; the test fails when it is stale;
 * every row above that says ✅ has at least one test that would fail if the
   behaviour changed, and every row that says ❌ has a test asserting the error.

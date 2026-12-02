@@ -25,6 +25,8 @@
 //! * [`partition`] — how series are split over partitions without splitting one;
 //! * [`parse`] — the panic-safe front door to `promql-rs` (gap G1);
 //! * [`execution_plan`] — a DataFusion `ExecutionPlan` over the block set;
+//! * [`conformance`] — a runner for Prometheus `.test` files that produces a
+//!   machine-readable report;
 //! * [`query`] — a bounded reference evaluator for the PromQL subset this crate
 //!   supports, used to verify the adapter end to end (see `docs/baseline.md`,
 //!   decision D1).
@@ -49,6 +51,7 @@
 #![deny(rustdoc::broken_intra_doc_links)]
 #![forbid(unsafe_code)]
 
+pub mod conformance;
 pub mod error;
 pub mod eval;
 pub mod execution_plan;
@@ -69,6 +72,7 @@ pub use matcher_adapter::{convert_matcher, matchers_from_selector, SelectorMatch
 pub use parse::parse_expression;
 pub use partition::{PartitionScheme, PartitionStrategy};
 pub use sample_adapter::{SampleBatch, SampleBatchBuilder};
+pub use conformance::{ConformanceReport, Status, TestFile};
 pub use query::{execute, parse, Query, QueryResult, MAX_RANGE_POINTS};
 pub use source::{BlockSetSource, ScanOptions, SeriesCursor, SeriesSource, SeriesSamples};
 pub use value::{InstantSample, RangeSeries, Value};

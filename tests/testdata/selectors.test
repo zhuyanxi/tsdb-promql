@@ -1,0 +1,62 @@
+# Instant selectors, the four matcher operators, and the lookback boundary.
+#
+# `up{job="api"}` counts up by one per minute, `up{job="web"}` by ten from 100.
+
+load 1m
+  up{job="api"} 0+1x10
+  up{job="web"} 100+10x10
+
+eval instant at 3m
+  up{job="api"}
+    up{job="api"} 3
+
+eval instant at 3m
+  up{job="web"}
+    up{job="web"} 130
+
+# `!=` keeps the other series.
+eval instant at 3m
+  up{job!="api"}
+    up{job="web"} 130
+
+# `=~` is fully anchored, so "a" must not match "api".
+eval instant at 3m
+  up{job=~"a"}
+  expect no results
+
+eval instant at 3m
+  up{job=~"a.*"}
+    up{job="api"} 3
+
+eval instant at 3m
+  up{job!~"a.*"}
+    up{job="web"} 130
+
+# A missing label is the empty string.
+eval instant at 3m
+  up{zone=""}
+    up{job="api"} 3
+    up{job="web"} 130
+
+eval instant at 3m
+  up{zone!=""}
+  expect no results
+
+# The last sample is at 9m; five minutes later the series is one millisecond
+# outside the lookback window.
+eval instant at 13m
+  up{job="api"}
+    up{job="api"} 9
+
+eval instant at 14m
+  up{job="api"}
+  expect no results
+
+eval instant at 3m
+  nothing_here
+  expect no results
+
+# offset shifts the window back.
+eval instant at 6m
+  up{job="api"} offset 3m
+    up{job="api"} 3

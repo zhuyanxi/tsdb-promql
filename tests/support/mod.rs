@@ -12,6 +12,7 @@
 
 #![allow(dead_code)]
 
+pub mod conformance;
 pub mod fixtures;
 pub mod query;
 
