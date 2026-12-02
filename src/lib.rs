@@ -3,7 +3,7 @@
 //! `tsdb-promql` is the third crate of a stack: [`tsdb_reader`] reads one block,
 //! [`tsdb_blockset`] presents many blocks as one logical data set, and this crate
 //! exposes that data set to a PromQL engine as a [`source::SeriesSource`], in
-//! Arrow batches.
+//! Arrow batches, behind a DataFusion [`execution_plan::TsdbScanExec`] scan.
 //!
 //! ```text
 //! PromQL AST ──► TsdbSeriesSource ──► BlockSet ──► SampleStream
@@ -23,7 +23,8 @@
 //! * [`schema`] / [`sample_adapter`] — the Arrow contract, lossless for
 //!   timestamps, values and integer histogram counts;
 //! * [`partition`] — how series are split over partitions without splitting one;
-//! * [`parse`] — the panic-safe front door to `promql-rs` (gap G1).
+//! * [`parse`] — the panic-safe front door to `promql-rs` (gap G1);
+//! * [`execution_plan`] — a DataFusion `ExecutionPlan` over the block set.
 //!
 //! # Guarantees
 //!
@@ -46,6 +47,7 @@
 #![forbid(unsafe_code)]
 
 pub mod error;
+pub mod execution_plan;
 pub mod hints;
 pub mod matcher_adapter;
 pub mod parse;
@@ -55,6 +57,7 @@ pub mod schema;
 pub mod source;
 
 pub use error::{Error, Result};
+pub use execution_plan::{Projection, TsdbScanExec};
 pub use hints::{SelectHints, SelectKind, DEFAULT_LOOKBACK_MS};
 pub use matcher_adapter::{convert_matcher, matchers_from_selector, SelectorMatchers};
 pub use parse::parse_expression;

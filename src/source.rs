@@ -136,17 +136,20 @@ pub trait SeriesCursor {
 ///
 /// The trait exists so the evaluator can be tested against an in-memory source
 /// and so a future engine can be pointed at a `BlockSet` without changes.
-pub trait SeriesSource {
+///
+/// The lifetime belongs to the *data*, not to the borrow of the source: a
+/// cursor stays valid after the source value itself is gone, which is what makes
+/// `let cursor = BlockSetSource::new(&set).scan(..)?;` work. Only the block set
+/// has to outlive the cursor.
+pub trait SeriesSource<'set> {
     /// The cursor type this source produces.
-    type Cursor<'a>: SeriesCursor
-    where
-        Self: 'a;
+    type Cursor: SeriesCursor + 'set;
 
     /// Starts a scan for `matchers` over the windows described by `hints`.
     ///
     /// The physical range is derived from `hints` here, once, so no caller has
     /// to repeat the boundary arithmetic.
-    fn scan(&self, matchers: &[LabelMatcher], hints: SelectHints) -> Result<Self::Cursor<'_>>;
+    fn scan(&self, matchers: &[LabelMatcher], hints: SelectHints) -> Result<Self::Cursor>;
 }
 
 /// A [`SeriesSource`] over a borrowed [`BlockSet`].
@@ -201,13 +204,10 @@ pub fn select_request(matchers: &[LabelMatcher], hints: SelectHints) -> Result<S
     SelectRequest::new(matchers.to_vec(), range).map_err(Error::BlockSet)
 }
 
-impl<'a> SeriesSource for BlockSetSource<'a> {
-    type Cursor<'b>
-        = BlockSetCursor<'b>
-    where
-        Self: 'b;
+impl<'a> SeriesSource<'a> for BlockSetSource<'a> {
+    type Cursor = BlockSetCursor<'a>;
 
-    fn scan(&self, matchers: &[LabelMatcher], hints: SelectHints) -> Result<Self::Cursor<'_>> {
+    fn scan(&self, matchers: &[LabelMatcher], hints: SelectHints) -> Result<Self::Cursor> {
         let request = select_request(matchers, hints)?;
         let set = self
             .set

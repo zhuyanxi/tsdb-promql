@@ -145,7 +145,7 @@ decides that a series is "stale", which sample is "the last one", or how
 | error propagation | `Error` propagated, never swallowed | ✅ |
 | **owned (`'static`) cursors** | iterators borrow the `BlockSet` | ❌ **G3** |
 | **per-series sample bounds** | none | ⚠️ added by this crate |
-| **histogram series in fixtures** | test writer emits floats only | ❌ **G4** |
+| **histogram series in fixtures** | the hand-written test writer emits floats only, but `tests/data/prom-block` is a real Prometheus block with integer and float histograms | ⚠️ **G4** |
 
 The contract is sufficient. The one real gap is that `MergedSeriesSet<'a>`
 borrows the block set, which cannot satisfy DataFusion's `'static` stream; see
@@ -158,7 +158,7 @@ G3 for the chosen bridge.
 | **G1** | `promql-rs` panics on zero-argument functions | a query could abort the process | every parse goes through `catch_unwind`; returns `Error::Parse`. Regression test in `tests/baseline_parser.rs` |
 | **G2** | `promql-rs` regex dialect (grammar-level) and `tsdb-reader`'s `regex` crate are not RE2 | exotic expressions may match differently than Prometheus | documented; the anchored semantics are shared, tests cover the common operators |
 | **G3** | no owned cursor in `tsdb-blockset`; DataFusion needs `'static` | the DataFusion scan re-opens a series set per page (metadata walk per page, never a re-read of samples) | `PagedCursor`, page size configurable; correctness pinned by a page-size-invariance test |
-| **G4** | the test block writer emits float chunks only | histogram paths are covered by unit tests on the conversion layer, not end-to-end from disk | `tests/histogram.rs` injects histogram samples into the source; an on-disk histogram fixture is a follow-up |
+| **G4** | the hand-written test block writer emits float chunks only | a fixture with a *chosen* histogram layout cannot be written, so boundary tests on histogram data use the Prometheus-written block instead | `tests/data/prom-block` (real integer histograms with 2^60 counts, float histograms, stale markers) covers the end-to-end path; `tests/histogram.rs` covers the conversion and evaluation layer |
 | **G5** | binary operators, subqueries, `@` evaluation and most functions are not evaluated | those queries fail with `Error::Unsupported` | documented in `docs/compatibility.md`; parser still accepts them |
 | **G6** | no spill; aggregation is in-memory | high-cardinality aggregation is bounded by memory, not by disk | documented; the evaluator is a reference implementation |
 | **G7** | `absent`, `sort`, `label_replace` etc. are parsed but not evaluated | same as G5 | same as G5 |
