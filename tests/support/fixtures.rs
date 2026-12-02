@@ -175,6 +175,105 @@ pub fn one_good_one_broken_postings() -> (TempDir, Arc<BlockSet>) {
     (dir, set)
 }
 
+
+/// Two counters over ten one-minute samples.
+///
+/// ```text
+/// requests_total{job="api"}  100 150 200  50 100 150 200 250 300 350   (reset at +3m)
+/// linear_total{job="api"}      0  10  20  30  40  50  60  70  80  90
+/// ```
+///
+/// The reset makes `requests_total` the interesting case: a naive
+/// `last - first` says the counter *fell* by 50 in the window, while the true
+/// increase is 200.
+pub fn counter_set() -> (TempDir, Arc<BlockSet>) {
+    let dir = TempDir::new("counter");
+    let requests: Vec<(i64, f64)> = [100.0, 150.0, 200.0, 50.0, 100.0, 150.0, 200.0, 250.0, 300.0, 350.0]
+        .iter()
+        .enumerate()
+        .map(|(i, value)| (TS + i as i64 * MINUTE, *value))
+        .collect();
+    let linear: Vec<(i64, f64)> = (0..10)
+        .map(|i| (TS + i * MINUTE, 10.0 * i as f64))
+        .collect();
+
+    let spec = BlockSpec::new("01JJJJJJJJJJJJJJJJJJJJJJJJ", TS, TS + 10 * MINUTE)
+        .series(SeriesSpec::new(
+            &[("__name__", "requests_total"), ("job", "api")],
+            &requests,
+        ))
+        .series(SeriesSpec::new(
+            &[("__name__", "linear_total"), ("job", "api")],
+            &linear,
+        ));
+    write_block(dir.path(), &spec);
+    let set = open(dir.path()).expect("open counter set");
+    (dir, set)
+}
+
+/// A counter whose samples span two blocks, with a reset exactly at the seam.
+///
+/// ```text
+/// block 1 [TS, TS+5m)      0 10 20 30 40
+/// block 2 [TS+5m, TS+10m)  5 15 25 35 45     <- reset between 40 and 5
+/// ```
+///
+/// A merge that loses the seam either misses the reset or invents a second one.
+pub fn counter_across_blocks() -> (TempDir, Arc<BlockSet>) {
+    let dir = TempDir::new("counter_blocks");
+    let first: Vec<(i64, f64)> = (0..5).map(|i| (TS + i * MINUTE, 10.0 * i as f64)).collect();
+    let second: Vec<(i64, f64)> = (5..10)
+        .map(|i| (TS + i * MINUTE, 10.0 * i as f64 - 45.0))
+        .collect();
+    // i=5 -> 5, i=6 -> 15, ..., i=9 -> 45.
+
+    write_block(
+        dir.path(),
+        &BlockSpec::new("01KKKKKKKKKKKKKKKKKKKKKKKK", TS, TS + 5 * MINUTE).series(
+            SeriesSpec::new(&[("__name__", "seam_total"), ("job", "api")], &first),
+        ),
+    );
+    write_block(
+        dir.path(),
+        &BlockSpec::new(
+            "01LLLLLLLLLLLLLLLLLLLLLLLL",
+            TS + 5 * MINUTE,
+            TS + 10 * MINUTE,
+        )
+        .series(SeriesSpec::new(
+            &[("__name__", "seam_total"), ("job", "api")],
+            &second,
+        )),
+    );
+    let set = open(dir.path()).expect("open seam set");
+    (dir, set)
+}
+
+/// A counter with a hole in the middle: samples at +0m, +1m, +6m, +7m.
+///
+/// A window that only covers the hole holds a single point, which is not enough
+/// for `rate()`.
+pub fn sparse_counter() -> (TempDir, Arc<BlockSet>) {
+    let dir = TempDir::new("sparse");
+    let samples = vec![
+        (TS, 0.0),
+        (TS + MINUTE, 10.0),
+        (TS + 6 * MINUTE, 60.0),
+        (TS + 7 * MINUTE, 70.0),
+    ];
+    write_block(
+        dir.path(),
+        &BlockSpec::new("01MMMMMMMMMMMMMM0000000000", TS, TS + 8 * MINUTE)
+            .series(SeriesSpec::new(
+                &[("__name__", "sparse_total"), ("job", "api")],
+                &samples,
+            )),
+    );
+    let set = open(dir.path()).expect("open sparse set");
+    (dir, set)
+}
+
+
 /// Path of the block Prometheus wrote, copied from `tsdb-reader`'s test data.
 ///
 /// It holds `diff_float_a`, `diff_float_b`, `diff_hist_int` and
