@@ -1,0 +1,41 @@
+[package]
+name = "tsdb-promql"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+description = "PromQL over immutable Prometheus TSDB blocks: a tsdb-blockset backed SeriesSource, Arrow batches and a DataFusion scan plan"
+repository = "https://github.com/zhuyanxi/tsdb-promql"
+homepage = "https://github.com/zhuyanxi/tsdb-promql"
+documentation = "https://docs.rs/tsdb-promql"
+readme = "README.md"
+keywords = ["prometheus", "promql", "tsdb", "query", "arrow"]
+categories = ["database", "database-implementations"]
+
+[dependencies]
+# Pinned exactly. `tsdb-blockset` re-exports types from `tsdb-reader`, so a
+# version drift in either one is an API change here. See docs/baseline.md.
+tsdb-reader = { version = "=0.3.0" }
+tsdb-blockset = { version = "=0.1.1" }
+# Parser only: promql-rs 0.1.1 ships no engine, no SeriesSource and no
+# DataFusion integration. See docs/baseline.md, decision D1.
+promql-rs = { version = "=0.1.1" }
+
+# Arrow is the batch format of the adapter; 60.2.0 is the version DataFusion 56
+# resolves to, so the pin keeps one Arrow in the graph.
+arrow = { version = "=60.2.0", default-features = false }
+# No default features: the scan plan only needs the physical-plan traits.
+datafusion = { version = "=56.0.0", default-features = false }
+futures = "0.3"
+
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# The test block writer stamps valid CRC32C checksums.
+crc32c = "0.6"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
