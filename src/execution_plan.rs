@@ -90,6 +90,10 @@ impl Projection {
 }
 
 /// A scan over one selector's series in a block set.
+///
+/// [`Self::new`] uses the defaults measured to be worth having: the float
+/// projection, one partition (partitions currently cost more than they save,
+/// gap G3) and a page of 1024 series.
 #[derive(Debug)]
 pub struct TsdbScanExec {
     set: Arc<BlockSet>,
@@ -105,7 +109,13 @@ pub struct TsdbScanExec {
 }
 
 impl TsdbScanExec {
-    /// Builds a scan with one partition and the float projection.
+    /// Builds a scan with the measured defaults: float projection, one
+    /// partition, 1024 series per page, 8192 rows per batch.
+    ///
+    /// The page size is not arbitrary. The paged cursor walks the series
+    /// metadata once per page (gap G3), so its cost is `O(series^2 / page)`:
+    /// at 20 000 series a 1024-series page is 2.6x faster than 256 for ~10 MiB
+    /// more resident memory (`docs/performance.md` §5.2).
     pub fn new(
         set: Arc<BlockSet>,
         matchers: Vec<LabelMatcher>,
@@ -118,7 +128,7 @@ impl TsdbScanExec {
             hints,
             Projection::Float,
             PartitionScheme::new(1),
-            256,
+            1024,
             8192,
             options,
         )

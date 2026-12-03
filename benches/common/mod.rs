@@ -55,8 +55,27 @@ impl Drop for TempDir {
     }
 }
 
+/// True when this binary was started by `cargo test --all-targets` instead of
+/// `cargo bench`.
+///
+/// A `harness = false` benchmark is also a test target, so `cargo test
+/// --all-targets` would run the full sweep — minutes of it. Under test the
+/// benchmarks keep the same code path on a tiny data set, which makes them a
+/// smoke test instead of a load test.
+///
+/// `cfg!(test)` cannot be used for this: cargo compiles bench targets with
+/// `--test` in both cases. The discriminator is the argument cargo passes —
+/// `cargo bench` adds `--bench`, `cargo test` adds nothing. Running the binary
+/// from `target/` by hand therefore takes the smoke path; use `cargo bench`.
+pub fn under_cargo_test() -> bool {
+    !std::env::args().any(|arg| arg == "--bench")
+}
+
 /// Series and samples-per-series, from the environment.
 pub fn dataset_size() -> (usize, usize) {
+    if under_cargo_test() {
+        return (20, 5);
+    }
     let series = std::env::var("TSDB_BENCH_SERIES")
         .ok()
         .and_then(|value| value.parse().ok())

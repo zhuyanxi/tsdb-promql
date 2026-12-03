@@ -100,6 +100,9 @@ fn main() {
         "# Memory\n\n{series} series x {samples} one-minute samples, one block ({}).",
         dir.path().display()
     );
+    if common::under_cargo_test() {
+        println!("(smoke run under `cargo test --all-targets`; no numbers to read)");
+    }
     println!(
         "\n`heap before` and `heap after` bracket the phase; `peak` is the high-water mark during it,\nwhich is the number that decides whether a query can run at all."
     );

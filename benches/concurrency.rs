@@ -72,7 +72,12 @@ fn main() {
 fn concurrency_sweep(set: &Arc<tsdb_blockset::BlockSet>, last: i64) {
     // 200 requests per level, so P99 has 2 samples behind it and the throughput
     // numbers are stable enough to compare. A shorter run would make P99 noise.
-    const REQUESTS: usize = 200;
+    let requests = if common::under_cargo_test() { 8 } else { 200 };
+    let thread_levels: &[usize] = if common::under_cargo_test() {
+        &[1, 2]
+    } else {
+        &[1, 2, 4, 8]
+    };
 
     common::title("concurrent queries (same BlockSet, one per thread)");
     println!(
@@ -80,7 +85,7 @@ fn concurrency_sweep(set: &Arc<tsdb_blockset::BlockSet>, last: i64) {
     );
     println!("|---:|---:|---:|---:|---:|---:|---:|---:|");
 
-    for threads in [1usize, 2, 4, 8] {
+    for &threads in thread_levels {
         // Warm the page cache once at this thread count: the first level would
         // otherwise pay for every later level's I/O.
         warm_up(set, last, threads);
@@ -88,10 +93,10 @@ fn concurrency_sweep(set: &Arc<tsdb_blockset::BlockSet>, last: i64) {
         let rss_before = common::rss_kb();
         let cpu_before = common::cpu_seconds();
         let wall = Instant::now();
-        let mut timings: Vec<Duration> = Vec::with_capacity(REQUESTS);
+        let mut timings: Vec<Duration> = Vec::with_capacity(requests);
 
         std::thread::scope(|scope| {
-            let per_thread = REQUESTS / threads;
+            let per_thread = requests / threads;
             let mut handles = Vec::with_capacity(threads);
             for thread_index in 0..threads {
                 let set = Arc::clone(set);
@@ -160,7 +165,8 @@ fn partition_sweep(set: &Arc<tsdb_blockset::BlockSet>, last: i64) {
     // The row count is pinned across partition counts: a partition scheme that
     // loses or duplicates a series would show up here as well as in the tests.
     let mut reference_rows = None;
-    for partitions in [1usize, 2, 4, 8] {
+    let partition_levels: &[usize] = if common::under_cargo_test() { &[1, 2] } else { &[1, 2, 4, 8] };
+    for &partitions in partition_levels {
         let plan = TsdbScanExec::try_new(
             Arc::clone(set),
             Vec::new(),
@@ -222,7 +228,8 @@ fn batch_size_sweep(set: &Arc<tsdb_blockset::BlockSet>, last: i64) {
     println!("|---:|---:|---:|---:|");
 
     let hints = SelectHints::instant(last, last).with_lookback(5 * common::MINUTE);
-    for batch_series in [1usize, 16, 64, 256] {
+    let batch_levels: &[usize] = if common::under_cargo_test() { &[1, 64] } else { &[1, 16, 64, 256] };
+    for &batch_series in batch_levels {
         let plan = TsdbScanExec::try_new(
             Arc::clone(set),
             Vec::new(),
