@@ -2352,6 +2352,7 @@ dependencies = [
  "crc32c",
  "datafusion",
  "futures",
+ "libc",
  "promql-rs",
  "serde",
  "serde_json",

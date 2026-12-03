@@ -106,13 +106,15 @@ procedure.
 | `docs/baseline.md` | P2.0: version matrix, what `promql-rs` actually provides, decisions D1–D5, known gaps G1–G7 |
 | `docs/compatibility.md` | the PromQL subset that works, the divergences inside it, and what is refused |
 | `docs/conformance.md` | generated from the `.test` suite: pass / fail / skip per case |
-| `docs/performance.md` | measured latency of the adapter and the evaluator, and what is not measured |
+| `docs/performance.md` | measured latency, concurrency, partition and batch-size effects, heap vs RSS, and what is not measured |
 
 ## Tests
 
 ```sh
 cargo test --all-targets          # unit, integration, doctests
 cargo bench                       # the numbers in docs/performance.md
+cargo bench --bench concurrency   # P50/P95/P99, throughput, CPU, RSS under load
+cargo bench --bench memory        # Rust heap vs RSS vs mapped block pages
 UPDATE_CONFORMANCE=1 cargo test --test conformance   # regenerate docs/conformance.md
 PROMQL_CONFORMANCE_DIR=/path/to/prometheus/promql/promqltest/testdata cargo test --test conformance -- --nocapture
 ```

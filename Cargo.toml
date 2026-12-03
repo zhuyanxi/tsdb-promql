@@ -35,6 +35,8 @@ serde_json = "1"
 [dev-dependencies]
 # The test block writer stamps valid CRC32C checksums.
 crc32c = "0.6"
+# Benchmarks read RSS and CPU time from the kernel instead of shelling out.
+libc = "0.2"
 
 [[bench]]
 name = "selector"
@@ -46,6 +48,14 @@ harness = false
 
 [[bench]]
 name = "aggregation"
+harness = false
+
+[[bench]]
+name = "concurrency"
+harness = false
+
+[[bench]]
+name = "memory"
 harness = false
 
 [profile.release]

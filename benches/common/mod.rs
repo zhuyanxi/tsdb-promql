@@ -172,3 +172,82 @@ pub fn header(title: &str) {
     println!("| Case | min ms | p50 ms | p95 ms | max ms | runs |");
     println!("|---|---:|---:|---:|---:|---:|");
 }
+
+/// `(p50, p95, p99)` of a set of per-request latencies.
+///
+/// Sorts in place. The index is `ceil(q * n) - 1`, clamped, so a percentile of a
+/// small sample never points past the end.
+pub fn percentiles(timings: &mut [Duration]) -> (Duration, Duration, Duration) {
+    timings.sort();
+    let at = |q: f64| {
+        let n = timings.len();
+        let index = ((q * n as f64).ceil() as usize).clamp(1, n) - 1;
+        timings[index]
+    };
+    (at(0.50), at(0.95), at(0.99))
+}
+
+/// A plain section heading, for tables that are not the latency table.
+pub fn title(title: &str) {
+    println!("\n## {title}\n");
+}
+
+/// Resident set size of this process in kilobytes.
+///
+/// Read from the kernel rather than estimated from allocations: the point of the
+/// measurement is to see mmap'd block pages, which no allocator knows about. No
+/// subprocess is used, so this works in restricted environments too.
+pub fn rss_kb() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        // `PROC_PIDTASKINFO` reports the resident size in bytes.
+        let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+        let written = unsafe {
+            libc::proc_pidinfo(
+                libc::getpid(),
+                libc::PROC_PIDTASKINFO,
+                0,
+                &mut info as *mut _ as *mut libc::c_void,
+                size,
+            )
+        };
+        if written != size {
+            return None;
+        }
+        Some(info.pti_resident_size / 1024)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // `/proc/self/statm` field 2 is resident pages.
+        let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
+        let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+        Some(pages * 4)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        None
+    }
+}
+
+/// CPU time this process has consumed, in seconds.
+///
+/// Used to tell "the query got faster" from "the query got more parallel": wall
+/// time alone cannot distinguish the two.
+pub fn cpu_seconds() -> Option<f64> {
+    #[cfg(unix)]
+    {
+        let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+        let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
+        if rc != 0 {
+            return None;
+        }
+        let user = usage.ru_utime.tv_sec as f64 + usage.ru_utime.tv_usec as f64 / 1e6;
+        let system = usage.ru_stime.tv_sec as f64 + usage.ru_stime.tv_usec as f64 / 1e6;
+        Some(user + system)
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
