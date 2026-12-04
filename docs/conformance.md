@@ -32,10 +32,11 @@ Do not edit by hand: the numbers come from the `.test` files under
 
 | Case | Status | Reason |
 |---|---|---|
-| `line 9: rate(counter[5m])` | passed |  |
-| `line 13: increase(counter[5m])` | passed |  |
-| `line 18: increase(counter[5m])` | passed |  |
-| `line 23: increase(counter[2m])` | passed |  |
+| `line 13: rate(counter[5m])` | passed |  |
+| `line 17: increase(counter[5m])` | passed |  |
+| `line 22: increase(counter[5m])` | passed |  |
+| `line 27: rate(counter[1m])` | passed |  |
+| `line 32: increase(counter[2m])` | passed |  |
 
 ## `reset.test`
 
@@ -45,8 +46,7 @@ Do not edit by hand: the numbers come from the `.test` files under
 | `line 12: rate(reset_total[5m])` | passed |  |
 | `line 17: irate(reset_total[5m])` | passed |  |
 | `line 22: resets(reset_total[5m])` | passed |  |
-| `line 27: rate(counter[1m])` | passed |  |
-| `line 33: increase(reset_total[2m])` | passed |  |
+| `line 28: increase(reset_total[2m])` | passed |  |
 
 ## `selectors.test`
 
@@ -60,10 +60,10 @@ Do not edit by hand: the numbers come from the `.test` files under
 | `line 31: up{job!~"a.*"}` | passed |  |
 | `line 36: up{zone=""}` | passed |  |
 | `line 41: up{zone!=""}` | passed |  |
-| `line 47: up{job="api"}` | passed |  |
-| `line 51: up{job="api"}` | passed |  |
-| `line 55: nothing_here` | passed |  |
-| `line 60: up{job="api"} offset 3m` | passed |  |
+| `line 48: up{job="api"}` | passed |  |
+| `line 52: up{job="api"}` | passed |  |
+| `line 56: nothing_here` | passed |  |
+| `line 61: up{job="api"} offset 3m` | passed |  |
 
 ## `stale.test`
 

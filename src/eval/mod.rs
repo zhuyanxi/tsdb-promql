@@ -392,6 +392,26 @@ pub(crate) fn type_of(expr: &Expr) -> &'static str {
     }
 }
 
+/// Drops `__name__` from a label set.
+///
+/// Prometheus drops the metric name whenever an operation changes what the value
+/// *means*: `rate()` of a counter is no longer "http_requests_total", and `-x` is
+/// not the metric either. Keeping the name would make two different series look
+/// like one metric with two values, and it is what `sum without (...)` and
+/// `sum by (__name__)` then group on.
+pub(crate) fn drop_metric_name(labels: &Labels) -> Labels {
+    if labels.metric_name().is_none() {
+        return labels.clone();
+    }
+    Labels::from_pairs(
+        labels
+            .iter()
+            .filter(|(name, _)| *name != "__name__")
+            .map(|(name, value)| (name.to_string(), value.to_string())),
+    )
+    .unwrap_or_else(|_| labels.clone())
+}
+
 fn negate(value: Value) -> Result<Value> {
     match value {
         Value::Scalar(value) => Ok(Value::Scalar(-value)),
@@ -399,7 +419,7 @@ fn negate(value: Value) -> Result<Value> {
             .into_iter()
             .map(|sample| match sample.value {
                 SampleValue::Float(value) => Ok(InstantSample {
-                    labels: sample.labels,
+                    labels: drop_metric_name(&sample.labels),
                     value: SampleValue::Float(-value),
                 }),
                 _ => Err(Error::Unsupported(

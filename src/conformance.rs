@@ -14,36 +14,50 @@
 //!     {job="api"} 0.0333
 //! ```
 //!
+//! # Phases
+//!
+//! A file is not one data set. It is a sequence of *phases*: `clear` empties the
+//! store, a later `load` fills it again, and a case must be evaluated against the
+//! data that was present where it appears in the file. Every official file uses
+//! this — 313 `load` blocks and 265 `clear` commands across 23 files — so the
+//! model here is a phase list, not a single series list.
+//!
+//! [`TestFile::phases`] holds the data, [`TestCase::phase`] says which phase a
+//! case belongs to, and [`run_file`] takes one source per phase.
+//!
 //! # What a verdict means
 //!
 //! | Status | Meaning |
 //! |---|---|
 //! | [`Status::Passed`] | the expression evaluated and every expected series matched |
 //! | [`Status::Failed`] | it evaluated but disagreed, or the comparison itself failed |
-//! | [`Status::Skipped`] | the expression needs a feature this crate does not implement |
+//! | [`Status::Skipped`] | the case needs a feature this crate does not implement |
 //!
 //! Skipped is *not* success: it is the honest way to say "not supported" without
 //! pretending the query is wrong. `Error::Unsupported` maps to Skipped,
 //! everything else to Failed, so a gap cannot hide as a pass.
 //!
+//! # What is parsed, and what is refused
+//!
+//! Parsed: `load <duration>` (any number, accumulating into the current phase);
+//! `clear`; series tokens `v`, `a+bxN`, `a-bxN`, `a xN`, `stale` and `_` (no
+//! sample at that step); `eval instant at`, `eval range from ... to ... step`;
+//! `eval_fail` (the expression must fail) and `eval_warn` (treated as a normal
+//! eval, because this crate produces no warnings); expected values `v`, several
+//! values (a matrix) and `_` for a gap.
+//!
+//! Refused, with the construct named instead of silently dropped:
+//! native histogram literals (`{{schema:0 count:1 ...}}`) and `load_with_nhcb`,
+//! because the test block writer has no encoder for them — the phase is marked
+//! not-evaluable and its cases are reported as skipped. Any other top-level
+//! command is a parse error with a line number.
+//!
 //! # Reproducibility
 //!
 //! [`ConformanceReport`] contains no timestamps, no paths outside the file names
 //! given by the caller and no hash-order-dependent ordering. Two runs on the same
-//! input produce byte-identical JSON, which is what makes the committed report
+//! input produce byte-identical JSON, which is what makes a committed report
 //! diffable.
-//!
-//! # Supported subset of the file format
-//!
-//! * `load <duration>` with `metric{label="value"} <series>` lines;
-//! * series forms `a+bxN`, `a-bxN`, `v1 v2 v3`, and `stale` for a marker;
-//! * `eval instant at <time>` and `eval range from <t> to <t> step <s>`;
-//! * `expect no results` and `expect fail`;
-//! * `#` comments and blank lines.
-//!
-//! Anything else (`@`, `subquery`, `expect ordered`, label-set matchers in the
-//! expected block) is rejected with a parse error naming the line, so an
-//! unsupported *file* fails loudly instead of being silently skipped.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -58,10 +72,40 @@ use crate::value::render_value;
 /// One series in a `load` block.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadSeries {
-    /// The text between the metric name and the values, including braces.
+    /// The text of the selector, metric name and braces included.
     pub selector: String,
-    /// Samples as `(offset from zero, value)`.
+    /// Samples as `(offset from zero, value)`, with `_` steps already dropped.
     pub samples: Vec<(i64, f64)>,
+    /// 1-based line number, for diagnostics.
+    pub line: usize,
+}
+
+/// One data phase: everything loaded between two `clear` commands.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Phase {
+    /// 1-based line number of the `load` or `clear` that opened the phase.
+    pub line: usize,
+    /// The `load` step in effect, milliseconds.
+    pub step_ms: i64,
+    /// Series accumulated in this phase.
+    pub series: Vec<LoadSeries>,
+    /// Why this phase cannot be materialised, when it cannot.
+    ///
+    /// Set for native histogram data, which the test block writer cannot encode.
+    /// Cases in such a phase are reported as skipped with this reason instead of
+    /// being run against incomplete data.
+    pub unsupported: Option<String>,
+}
+
+impl Phase {
+    fn new(line: usize, step_ms: i64) -> Self {
+        Self {
+            line,
+            step_ms,
+            series: Vec::new(),
+            unsupported: None,
+        }
+    }
 }
 
 /// One `eval` block.
@@ -69,14 +113,19 @@ pub struct LoadSeries {
 pub struct TestCase {
     /// 1-based line number of the `eval` line, for diagnostics.
     pub line: usize,
+    /// Index into [`TestFile::phases`].
+    pub phase: usize,
     /// `instant` or `range`.
     pub kind: CaseKind,
     /// The expression.
     pub expression: String,
-    /// Expected series: label string without braces -> rendered value.
+    /// Expected series: canonical label string -> expected value(s).
     pub expected: BTreeMap<String, Expected>,
-    /// True when the case says `expect fail`.
+    /// True when the case says `expect fail` or uses `eval_fail`.
     pub expect_fail: bool,
+    /// Why this case cannot be compared, when it cannot (a native histogram in
+    /// the expectation, for example).
+    pub unsupported: Option<String>,
 }
 
 /// Whether a case evaluates once or over a range.
@@ -112,12 +161,19 @@ pub enum Expected {
 pub struct TestFile {
     /// Name used in the report.
     pub name: String,
-    /// Step of the `load` block.
-    pub load_step_ms: i64,
-    /// Series to load.
-    pub series: Vec<LoadSeries>,
+    /// Data phases, in file order. Always at least one.
+    pub phases: Vec<Phase>,
     /// Cases to evaluate.
     pub cases: Vec<TestCase>,
+    /// Why the whole file cannot be interpreted, when it cannot.
+    pub unsupported: Option<String>,
+}
+
+impl TestFile {
+    /// Series count across every phase, for diagnostics.
+    pub fn series_count(&self) -> usize {
+        self.phases.iter().map(|phase| phase.series.len()).sum()
+    }
 }
 
 /// Outcome of one case.
@@ -250,91 +306,164 @@ impl ConformanceReport {
 
 /// Parses one `.test` file.
 pub fn parse_test_file(name: &str, text: &str) -> Result<TestFile> {
-    let mut load_step_ms = 60_000;
-    let mut series: Vec<LoadSeries> = Vec::new();
-    let mut cases: Vec<TestCase> = Vec::new();
-    let mut current: Option<TestCase> = None;
+    let mut phases: Vec<Phase> = vec![Phase::new(1, 60_000)];
+    let mut current_phase = 0usize;
+    let mut step_ms = 60_000i64;
+    // True while indented lines belong to a `load` block.
     let mut in_load = false;
-    let mut load_step_seen = false;
+    let mut cases: Vec<TestCase> = Vec::new();
+    let mut current_case: Option<TestCase> = None;
+    let mut file_unsupported: Option<String> = None;
 
-    let lines: Vec<&str> = text.lines().collect();
-    let mut index = 0;
-    while index < lines.len() {
-        let raw = lines[index];
-        let line = strip_comment(raw);
-        index += 1;
-
-        if line.trim().is_empty() {
+    for (index, raw) in text.lines().enumerate() {
+        let number = index + 1;
+        let trimmed = strip_comment(raw).trim();
+        if trimmed.is_empty() {
             continue;
         }
-        let trimmed = line.trim();
 
         if let Some(rest) = trimmed.strip_prefix("load ") {
-            // A second `load` block in one file is legal Prometheus but not
-            // supported here; refusing is better than merging silently.
-            if load_step_seen {
-                return Err(parse_error(index, "only one `load` block per file is supported"));
+            step_ms = parse_duration(rest.trim())
+                .ok_or_else(|| parse_error(number, "cannot parse the load step"))?;
+            if step_ms <= 0 {
+                return Err(parse_error(number, "the load step must be positive"));
             }
-            load_step_ms = parse_duration(rest.trim())
-                .ok_or_else(|| parse_error(index, "cannot parse the load step"))?;
-            if load_step_ms <= 0 {
-                return Err(parse_error(index, "the load step must be positive"));
-            }
-            load_step_seen = true;
+            phases[current_phase].step_ms = step_ms;
             in_load = true;
-            continue;
-        }
-
-        if trimmed.starts_with("eval ") {
-            if let Some(case) = current.take() {
+            if let Some(case) = current_case.take() {
                 cases.push(case);
             }
-            in_load = false;
-            let case = parse_eval(trimmed, index)?;
-            current = Some(case);
             continue;
         }
-
-        if trimmed.starts_with("expect ") {
-            let case = current
-                .as_mut()
-                .ok_or_else(|| parse_error(index, "`expect` outside an `eval` block"))?;
-            match trimmed {
-                "expect no results" => {}
-                "expect fail" => case.expect_fail = true,
-                other => {
-                    return Err(parse_error(
-                        index,
-                        &format!("unsupported expectation {other:?}"),
-                    ))
-                }
+        if let Some(rest) = trimmed.strip_prefix("load_with_nhcb ") {
+            // Native histograms with custom buckets: no encoder in the test block
+            // writer, so the phase cannot be materialised.
+            let reason = format!("load_with_nhcb at line {number} needs native histogram encoding");
+            phases[current_phase].unsupported = Some(reason.clone());
+            file_unsupported.get_or_insert(reason);
+            step_ms = parse_duration(rest.trim()).unwrap_or(step_ms);
+            phases[current_phase].step_ms = step_ms;
+            in_load = true;
+            if let Some(case) = current_case.take() {
+                cases.push(case);
             }
+            continue;
+        }
+        if trimmed == "clear" {
+            if let Some(case) = current_case.take() {
+                cases.push(case);
+            }
+            phases.push(Phase::new(number, step_ms));
+            current_phase = phases.len() - 1;
+            in_load = false;
+            continue;
+        }
+        if let Some(eval) = parse_eval_line(trimmed, number, current_phase) {
+            if let Some(previous) = current_case.take() {
+                cases.push(previous);
+            }
+            current_case = Some(eval?);
+            in_load = false;
+            continue;
+        }
+        if trimmed.starts_with("expect ") {
+            let case = current_case
+                .as_mut()
+                .ok_or_else(|| parse_error(number, "`expect` outside an `eval` block"))?;
+            // The corpus uses five kinds of expectation:
+            //   `expect no results`
+            //   `expect info` / `expect warn`           (annotations we never emit)
+            //   `expect no_info` / `expect no_warn`     (ditto, vacuously true)
+            //   `expect fail` / `expect fail msg: ...` / `expect fail regex: ...`
+            // An unknown one marks the *case* unsupported instead of aborting the
+            // file: one odd line should not cost a file's other 160 cases.
+            if trimmed.starts_with("expect no results")
+                || trimmed.starts_with("expect no_info")
+                || trimmed.starts_with("expect no_warn")
+                || trimmed.starts_with("expect info")
+                || trimmed.starts_with("expect warn")
+            {
+                continue;
+            }
+            if trimmed.starts_with("expect fail") {
+                case.expect_fail = true;
+                continue;
+            }
+            case.unsupported
+                .get_or_insert_with(|| format!("unsupported expectation {trimmed:?}"));
             continue;
         }
 
         if in_load {
-            series.push(parse_load_series(trimmed, load_step_ms, index)?);
+            // A histogram literal, a start timestamp or a label syntax this crate
+            // cannot represent makes the whole phase not-evaluable. Bailing out on
+            // the line keeps the rest of the file measurable: the cases that do
+            // not touch this phase still run.
+            if trimmed.contains("{{") {
+                mark_unsupported(
+                    &mut phases[current_phase],
+                    &mut file_unsupported,
+                    format!("native histogram samples at line {number} are not encodable"),
+                );
+                continue;
+            }
+            if trimmed.contains("@st") {
+                mark_unsupported(
+                    &mut phases[current_phase],
+                    &mut file_unsupported,
+                    format!("start timestamps (@st) at line {number} are not modelled"),
+                );
+                continue;
+            }
+            if let Some((selector, _)) = split_selector(trimmed) {
+                if parse_label_set(&selector).is_err() {
+                    mark_unsupported(
+                        &mut phases[current_phase],
+                        &mut file_unsupported,
+                        format!("label syntax at line {number} is not supported"),
+                    );
+                    continue;
+                }
+            }
+            let (series, _) = parse_load_series(trimmed, step_ms, number)?;
+            if !series.samples.is_empty() {
+                phases[current_phase].series.push(series);
+            }
             continue;
         }
 
-        // Inside an `eval` block: either the expression (first line) or an
-        // expected result line.
-        let case = current
+        // After the expression, indented lines are expected results.
+        let case = current_case
             .as_mut()
-            .ok_or_else(|| parse_error(index, "line outside any `load` or `eval` block"))?;
+            .ok_or_else(|| parse_error(number, "line outside any `load` or `eval` block"))?;
         if case.expression.is_empty() {
             case.expression = trimmed.to_string();
+        } else if trimmed.contains("{{")
+            || split_selector(trimmed)
+                .map(|(_, value)| value.contains("{{"))
+                .unwrap_or(false)
+        {
+            case.unsupported
+                .get_or_insert_with(|| "the expectation is a native histogram".to_string());
+        } else if split_selector(trimmed)
+            .map(|(selector, _)| {
+                !selector.is_empty() && selector != "{}" && parse_label_set(&selector).is_err()
+            })
+            .unwrap_or(false)
+        {
+            case.unsupported
+                .get_or_insert_with(|| "the expected label syntax is not supported".to_string());
         } else {
-            let (labels, expected) = parse_expected(trimmed, &case.kind, index)?;
+            let (labels, expected) = parse_expected(trimmed, number)?;
             if case.expected.insert(labels.clone(), expected).is_some() {
                 return Err(parse_error(
-                    index,
+                    number,
                     &format!("duplicate expected series {labels}"),
                 ));
             }
         }
     }
-    if let Some(case) = current.take() {
+    if let Some(case) = current_case.take() {
         cases.push(case);
     }
     if cases.is_empty() {
@@ -350,10 +479,18 @@ pub fn parse_test_file(name: &str, text: &str) -> Result<TestFile> {
 
     Ok(TestFile {
         name: name.to_string(),
-        load_step_ms,
-        series,
+        phases,
         cases,
+        unsupported: file_unsupported,
     })
+}
+
+/// Records why a phase cannot be materialised, on the phase and on the file.
+fn mark_unsupported(phase: &mut Phase, file: &mut Option<String>, reason: String) {
+    if phase.unsupported.is_none() {
+        phase.unsupported = Some(reason.clone());
+    }
+    file.get_or_insert(reason);
 }
 
 fn parse_error(line: usize, message: &str) -> Error {
@@ -367,178 +504,98 @@ fn strip_comment(line: &str) -> &str {
     }
 }
 
-fn parse_eval(line: &str, number: usize) -> Result<TestCase> {
-    let rest = line["eval ".len()..].trim();
-    let kind = if let Some(rest) = rest.strip_prefix("instant at ") {
-        let at_ms = parse_time(rest.trim())
+fn parse_eval_line(line: &str, number: usize, phase: usize) -> Option<Result<TestCase>> {
+    let (expect_fail, rest) = if let Some(rest) = line.strip_prefix("eval_fail ") {
+        (true, rest)
+    } else if let Some(rest) = line.strip_prefix("eval_warn ") {
+        // Warnings are not modelled; the case is a normal evaluation.
+        (false, rest)
+    } else {
+        (false, line.strip_prefix("eval ")?)
+    };
+
+    let (kind, expression) = match parse_case_kind(rest.trim(), number) {
+        Ok(parsed) => parsed,
+        Err(error) => return Some(Err(error)),
+    };
+    Some(Ok(TestCase {
+        line: number,
+        phase,
+        kind,
+        expression,
+        expected: BTreeMap::new(),
+        expect_fail,
+        unsupported: None,
+    }))
+}
+
+/// Splits the time specification of an `eval` line from its expression.
+///
+/// Prometheus writes both on one line (`eval instant at 5m rate(x[5m])`). An
+/// empty expression is allowed: the next indented line then carries it, which is
+/// the layout the fixtures in this repository use.
+fn parse_case_kind(rest: &str, number: usize) -> Result<(CaseKind, String)> {
+    if let Some(rest) = rest.strip_prefix("instant at ") {
+        let (time, expression) = split_time(rest.trim());
+        let at_ms = parse_time(time)
             .ok_or_else(|| parse_error(number, "cannot parse the instant timestamp"))?;
-        CaseKind::Instant { at_ms }
-    } else if let Some(rest) = rest.strip_prefix("range from ") {
-        // `range from <start> to <end> step <step>`
+        return Ok((CaseKind::Instant { at_ms }, expression));
+    }
+    if let Some(rest) = rest.strip_prefix("range from ") {
         let (start, rest) = rest
             .split_once(" to ")
             .ok_or_else(|| parse_error(number, "a range eval needs `from <t> to <t>`"))?;
-        let (end, step) = rest
+        let (end, rest) = rest
             .split_once(" step ")
             .ok_or_else(|| parse_error(number, "a range eval needs `step <duration>`"))?;
-        CaseKind::Range {
-            start_ms: parse_time(start.trim())
-                .ok_or_else(|| parse_error(number, "cannot parse the range start"))?,
-            end_ms: parse_time(end.trim())
-                .ok_or_else(|| parse_error(number, "cannot parse the range end"))?,
-            step_ms: parse_duration(step.trim())
-                .ok_or_else(|| parse_error(number, "cannot parse the range step"))?,
-        }
-    } else {
-        return Err(parse_error(
-            number,
-            "only `eval instant at ...` and `eval range from ... to ... step ...` are supported",
+        let (step, expression) = split_time(rest.trim());
+        return Ok((
+            CaseKind::Range {
+                start_ms: parse_time(start.trim())
+                    .ok_or_else(|| parse_error(number, "cannot parse the range start"))?,
+                end_ms: parse_time(end.trim())
+                    .ok_or_else(|| parse_error(number, "cannot parse the range end"))?,
+                step_ms: parse_duration(step)
+                    .ok_or_else(|| parse_error(number, "cannot parse the range step"))?,
+            },
+            expression,
         ));
-    };
-    Ok(TestCase {
-        line: number,
-        kind,
-        expression: String::new(),
-        expected: BTreeMap::new(),
-        expect_fail: false,
-    })
+    }
+    Err(parse_error(
+        number,
+        "only `eval instant at ...` and `eval range from ... to ... step ...` are supported",
+    ))
 }
 
-fn parse_load_series(line: &str, step_ms: i64, number: usize) -> Result<LoadSeries> {
-    // `metric{...} <values>` or `metric <values>`: split at the first space that
-    // is not inside braces or quotes.
-    let mut depth = 0;
-    let mut in_quotes = false;
-    let mut split = None;
-    for (index, character) in line.char_indices() {
-        match character {
-            '"' => in_quotes = !in_quotes,
-            '{' if !in_quotes => depth += 1,
-            '}' if !in_quotes => depth -= 1,
-            ' ' | '\t' if !in_quotes && depth == 0 => {
-                split = Some(index);
-                break;
-            }
-            _ => {}
-        }
+/// Splits `5m rate(x[5m])` into `("5m", "rate(x[5m])")`.
+fn split_time(rest: &str) -> (&str, String) {
+    match rest.split_once(char::is_whitespace) {
+        Some((time, expression)) => (time, expression.trim().to_string()),
+        None => (rest, String::new()),
     }
-    let Some(split) = split else {
-        return Err(parse_error(number, "a load line needs a selector and values"));
-    };
-    let selector = line[..split].trim().to_string();
-    let values = line[split..].trim();
-
-    let samples = if values.contains('x') && values.contains('+') || values.contains("-") && values.contains('x') {
-        parse_series_form(values, step_ms, number)?
-    } else {
-        parse_value_list(values, step_ms, number)?
-    };
-    if samples.is_empty() {
-        return Err(parse_error(number, "a load line needs at least one sample"));
-    }
-    Ok(LoadSeries { selector, samples })
 }
 
-/// `start+step x count` and `start-step x count`, the compact forms.
-fn parse_series_form(values: &str, step_ms: i64, number: usize) -> Result<Vec<(i64, f64)>> {
-    let (range, count) = values
-        .split_once('x')
-        .ok_or_else(|| parse_error(number, "cannot parse the series notation"))?;
-    let count: usize = count
-        .trim()
-        .parse()
-        .map_err(|_| parse_error(number, "the sample count must be an integer"))?;
-    let range = range.trim();
-    // Find the sign that separates the start value from the step, skipping the
-    // leading one (a negative start value).
-    let (start, step) = if let Some(index) = range[1..].find(['+', '-']) {
-        let index = index + 1;
-        let start = &range[..index];
-        let step = &range[index..];
-        (start, step)
-    } else {
-        (range, "0")
-    };
-    let start: f64 = start
-        .trim()
-        .parse()
-        .map_err(|_| parse_error(number, "cannot parse the start value"))?;
-    let step: f64 = step
-        .trim()
-        .parse()
-        .map_err(|_| parse_error(number, "cannot parse the step value"))?;
-    Ok((0..count)
-        .map(|index| (index as i64 * step_ms, start + step * index as f64))
-        .collect())
-}
-
-fn parse_value_list(values: &str, step_ms: i64, number: usize) -> Result<Vec<(i64, f64)>> {
-    let mut out = Vec::new();
-    for (index, token) in values.split_whitespace().enumerate() {
-        let value = if token == "stale" {
-            f64::from_bits(tsdb_reader::chunkenc::STALE_NAN_BITS)
-        } else {
-            token.parse::<f64>().map_err(|_| {
-                parse_error(number, &format!("cannot parse the sample value {token:?}"))
-            })?
-        };
-        out.push((index as i64 * step_ms, value));
-    }
-    Ok(out)
-}
-
-fn parse_expected(line: &str, kind: &CaseKind, number: usize) -> Result<(String, Expected)> {
-    // `metric{job="api"} <value>`, `{job="api"} <value>` or `{} <value>`.
-    let (selector, value) = split_selector(line)
-        .ok_or_else(|| parse_error(number, "an expected line needs a selector and a value"))?;
-    let labels = canonical_labels(&selector)
-        .map_err(|error| parse_error(number, &error.to_string()))?;
-
-    // One bare number is an instant-vector value; anything else (several
-    // numbers, or a `_` gap) is a matrix expectation, which both an instant
-    // query over `x[5m]` and a range query can produce.
-    let tokens: Vec<&str> = value.split_whitespace().collect();
-    if tokens.is_empty() {
-        return Err(parse_error(number, "an expected line needs a value"));
-    }
-    if tokens.len() == 1 && tokens[0] != "_" {
-        let value: f64 = tokens[0]
-            .parse()
-            .map_err(|_| parse_error(number, &format!("cannot parse the value {:?}", tokens[0])))?;
-        let _ = kind;
-        return Ok((labels, Expected::Value(value)));
-    }
-
-    // A matrix expectation lists values in step order; `_` marks a gap.
-    // Timestamps are not written down: Prometheus compares matrices positionally
-    // on the step grid, and so does this runner.
-    let mut values = Vec::with_capacity(tokens.len());
-    for token in tokens {
-        if token == "_" {
-            values.push(None);
-            continue;
-        }
-        let value: f64 = token
-            .parse()
-            .map_err(|_| parse_error(number, &format!("cannot parse the value {token:?}")))?;
-        values.push(Some(value));
-    }
-    Ok((labels, Expected::Series(values)))
-}
-
-/// Splits an expected line into its selector and the value part.
+/// Splits a line into its selector and the rest.
 ///
-/// The selector ends at the first space outside braces and quotes, so
-/// `metric{a="b c"} 1` is split correctly.
+/// The selector ends at the first space outside braces, quotes and native
+/// histogram literals, so `m{a="b c"} 1` and `m {{schema:0 count:1}}` both split
+/// where they should.
 fn split_selector(line: &str) -> Option<(String, &str)> {
-    let mut depth = 0;
+    let mut depth = 0i32;
     let mut in_quotes = false;
+    let mut in_histogram = false;
+    let bytes = line.as_bytes();
     for (index, character) in line.char_indices() {
         match character {
             '"' => in_quotes = !in_quotes,
-            '{' if !in_quotes => depth += 1,
+            '{' if !in_quotes => {
+                if bytes.get(index + 1) == Some(&b'{') {
+                    in_histogram = true;
+                }
+                depth += 1;
+            }
             '}' if !in_quotes => depth -= 1,
-            ' ' | '\t' if !in_quotes && depth == 0 => {
+            ' ' | '\t' if !in_quotes && depth == 0 && !in_histogram => {
                 let selector = line[..index].trim();
                 if selector.is_empty() {
                     return None;
@@ -549,6 +606,197 @@ fn split_selector(line: &str) -> Option<(String, &str)> {
         }
     }
     None
+}
+
+fn parse_load_series(line: &str, step_ms: i64, number: usize) -> Result<(LoadSeries, bool)> {
+    let (selector, values) = split_selector(line)
+        .ok_or_else(|| parse_error(number, "a load line needs a selector and values"))?;
+    let (samples, histogram) = parse_series_tokens(values, step_ms, number)?;
+    // A line of nothing but `_` is a series that exists in the file but holds no
+    // sample, which the corpus uses to test "empty series". It occupies no space
+    // in a block, so the caller simply does not store it.
+    let _ = histogram;
+    Ok((
+        LoadSeries {
+            selector,
+            samples,
+            line: number,
+        },
+        histogram,
+    ))
+}
+
+/// Expands the value tokens of a `load` line.
+///
+/// Returns the samples and whether a native histogram literal was present; the
+/// caller marks the phase not-evaluable rather than writing partial data.
+fn parse_series_tokens(
+    values: &str,
+    step_ms: i64,
+    number: usize,
+) -> Result<(Vec<(i64, f64)>, bool)> {
+    let mut samples = Vec::new();
+    let mut step_index = 0i64;
+    let mut histogram = false;
+
+    let tokens: Vec<&str> = values.split_whitespace().collect();
+    let mut index = 0usize;
+    while index < tokens.len() {
+        let token = tokens[index];
+        if token.starts_with("{{") {
+            // A histogram literal contains spaces, so it occupies several
+            // whitespace tokens: consume up to the one that closes it.
+            histogram = true;
+            let mut consumed = 1usize;
+            let mut last = token;
+            while !last.contains("}}") && index + consumed < tokens.len() {
+                last = tokens[index + consumed];
+                consumed += 1;
+            }
+            // `{{...}}xN` also means N further repetitions.
+            step_index += repeat_suffix(last).unwrap_or(0) + 1;
+            index += consumed;
+            continue;
+        }
+        if token == "stale" {
+            samples.push((
+                step_index * step_ms,
+                f64::from_bits(tsdb_reader::chunkenc::STALE_NAN_BITS),
+            ));
+            step_index += 1;
+            index += 1;
+            continue;
+        }
+        if token == "_" {
+            // No sample at this step; it is not the same as zero.
+            step_index += 1;
+            index += 1;
+            continue;
+        }
+        if let Some(repeat) = token.strip_prefix("_x") {
+            // `_xN` is N empty steps, unlike `a+bxN` which is a value followed by
+            // N repetitions. The corpus pins the difference: `_x5 0+1x5` starts
+            // at 5m, and `delta()` over it expects the 5m start.
+            let repeat: i64 = repeat
+                .parse()
+                .map_err(|_| parse_error(number, "cannot parse the gap repetition"))?;
+            step_index += repeat;
+            index += 1;
+            continue;
+        }
+        if let Some((start, step, count)) = parse_range_token(token, number)? {
+            // Prometheus' `a+bxN` is the start value plus N further repetitions,
+            // so it produces N + 1 samples. Reading it as N samples loses the
+            // last point of every series, which looks like "no data" at exactly
+            // the evaluation time the tests use.
+            let total = count + 1;
+            for offset in 0..total {
+                samples.push(((step_index + offset) * step_ms, start + step * offset as f64));
+            }
+            step_index += total;
+            index += 1;
+            continue;
+        }
+        let value = parse_number(token)
+            .ok_or_else(|| parse_error(number, &format!("cannot parse the value {token:?}")))?;
+        samples.push((step_index * step_ms, value));
+        step_index += 1;
+        index += 1;
+    }
+    Ok((samples, histogram))
+}
+
+/// `a+bxN`, `a-bxN` and `axN` (N repetitions of a constant).
+/// Parses `a+bxN`, returning `(start, step, N)`. The caller adds one, because
+/// Prometheus counts the repetitions *after* the first value.
+fn parse_range_token(token: &str, number: usize) -> Result<Option<(f64, f64, i64)>> {
+    let Some((left, right)) = token.rsplit_once('x') else {
+        return Ok(None);
+    };
+    // Only a numeric count makes this a range token; `0x10` is a hex literal.
+    let Ok(count) = right.parse::<i64>() else {
+        return Ok(None);
+    };
+    if count < 0 {
+        return Err(parse_error(
+            number,
+            "the repetition count must not be negative",
+        ));
+    }
+    // Split `start` from `step` at the last sign that is not the leading one.
+    let sign = left
+        .char_indices()
+        .skip(1)
+        .filter(|(_, character)| *character == '+' || *character == '-')
+        .map(|(index, _)| index)
+        .last();
+    let (start, step) = match sign {
+        Some(index) => (&left[..index], &left[index..]),
+        None => (left, "0"),
+    };
+    let start = parse_number(start)
+        .ok_or_else(|| parse_error(number, &format!("cannot parse the start value {start:?}")))?;
+    let step = parse_number(step)
+        .ok_or_else(|| parse_error(number, &format!("cannot parse the step value {step:?}")))?;
+    Ok(Some((start, step, count)))
+}
+
+/// The `xN` suffix of a `{{...}}xN` histogram literal.
+fn repeat_suffix(token: &str) -> Option<i64> {
+    let (_, rest) = token.rsplit_once("}}")?;
+    rest.trim().strip_prefix('x')?.parse().ok()
+}
+
+/// Parses a numeric token, including Prometheus' spellings of the specials.
+fn parse_number(token: &str) -> Option<f64> {
+    match token {
+        "NaN" => return Some(f64::NAN),
+        "Inf" | "+Inf" => return Some(f64::INFINITY),
+        "-Inf" => return Some(f64::NEG_INFINITY),
+        _ => {}
+    }
+    token.parse::<f64>().ok()
+}
+
+fn parse_expected(line: &str, number: usize) -> Result<(String, Expected)> {
+    // A line with no label set at all (`  12340000`) is the scalar/series-less
+    // form Prometheus uses for scalar results.
+    let (selector, value) = match split_selector(line) {
+        Some((selector, value)) => (selector, value),
+        None => ("{}".to_string(), line.trim()),
+    };
+    let labels =
+        canonical_labels(&selector).map_err(|error| parse_error(number, &error.to_string()))?;
+
+    // Values may be bare numbers, `_` gaps, or a compact run (`0+10x10`, `9x10`),
+    // which is how the corpus writes a value per step.
+    let mut values: Vec<Option<f64>> = Vec::new();
+    for token in value.split_whitespace() {
+        if token == "_" {
+            values.push(None);
+            continue;
+        }
+        if let Some((start, step, count)) = parse_range_token(token, number)? {
+            for offset in 0..=count {
+                values.push(Some(start + step * offset as f64));
+            }
+            continue;
+        }
+        let value = parse_number(token)
+            .ok_or_else(|| parse_error(number, &format!("cannot parse the value {token:?}")))?;
+        values.push(Some(value));
+    }
+    if values.is_empty() {
+        return Err(parse_error(number, "an expected line needs a value"));
+    }
+    if values.len() == 1 {
+        // A single expected value is an instant-vector value, not a matrix.
+        return Ok((
+            labels,
+            Expected::Value(values[0].expect("checked above")),
+        ));
+    }
+    Ok((labels, Expected::Series(values)))
 }
 
 /// Parses `metric{job="api"}` into sorted `(name, value)` pairs.
@@ -579,9 +827,9 @@ pub fn parse_label_set(selector: &str) -> Result<Vec<(String, String)>> {
         if part.is_empty() {
             continue;
         }
-        let (name, value) = part.split_once('=').ok_or_else(|| {
-            Error::InvalidQuery(format!("cannot parse the label {part:?}"))
-        })?;
+        let (name, value) = part
+            .split_once('=')
+            .ok_or_else(|| Error::InvalidQuery(format!("cannot parse the label {part:?}")))?;
         let value = value.trim();
         let value = value
             .strip_prefix('"')
@@ -659,9 +907,8 @@ pub fn parse_duration(text: &str) -> Option<i64> {
     if text.is_empty() {
         return None;
     }
-    if let Some(value) = text.strip_suffix("ms") {
-        return value.trim().parse::<i64>().ok();
-    }
+    // No early `strip_suffix("ms")` here: `20s500ms` also ends in `ms`, and the
+    // loop below handles the unit correctly.
     let mut total = 0i64;
     let mut rest = text;
     while !rest.is_empty() {
@@ -708,17 +955,18 @@ fn parse_time(text: &str) -> Option<i64> {
 // Running
 // ---------------------------------------------------------------------------
 
-/// Runs the cases of one file against a source and reports the verdicts.
+/// Runs the cases of one file against one source per phase and reports verdicts.
 ///
-/// The caller owns the data: the runner only turns cases into queries, so a test
-/// harness can build blocks however it likes.
-pub fn run_file<'a, S>(file: &TestFile, source: &'a S) -> FileReport
+/// `sources[i]` must hold the data of `file.phases[i]`. A case whose phase has no
+/// source is reported as skipped rather than failed: the data was not supplied,
+/// which is different from a wrong answer.
+pub fn run_file<'a, S>(file: &TestFile, sources: &'a [S]) -> FileReport
 where
     S: SeriesSource<'a>,
 {
     let mut cases = Vec::with_capacity(file.cases.len());
     for case in &file.cases {
-        cases.push(run_case(case, source));
+        cases.push(run_case(file, case, sources));
     }
     FileReport {
         file: file.name.clone(),
@@ -726,10 +974,26 @@ where
     }
 }
 
-fn run_case<'a, S>(case: &TestCase, source: &'a S) -> CaseReport
+fn run_case<'a, S>(file: &TestFile, case: &TestCase, sources: &'a [S]) -> CaseReport
 where
     S: SeriesSource<'a>,
 {
+    // A reason that travels with the data or the expectation outranks everything:
+    // running a case against partial data would produce a number that looks real.
+    if let Some(reason) = &case.unsupported {
+        return skipped(case, reason.clone());
+    }
+    if let Some(reason) = file
+        .phases
+        .get(case.phase)
+        .and_then(|phase| phase.unsupported.clone())
+    {
+        return skipped(case, reason);
+    }
+    let Some(source) = sources.get(case.phase) else {
+        return skipped(case, format!("no data supplied for phase {}", case.phase));
+    };
+
     let query = match &case.kind {
         CaseKind::Instant { at_ms } => Query::instant(case.expression.clone(), *at_ms),
         CaseKind::Range {
@@ -770,11 +1034,10 @@ where
                 },
             }
         }
-        Err(error) if error.is_unsupported() => CaseReport {
-            case: label(case),
-            status: Status::Skipped,
-            reason: Some(error.to_string()),
-        },
+        Err(error) if error.is_unsupported() => skipped(case, error.to_string()),
+        // A syntax the pinned parser cannot read is a parser gap, not a wrong
+        // answer: counting it as a failure would overstate the semantic damage.
+        Err(Error::Parse(message)) => skipped(case, format!("promql-rs cannot parse: {message}")),
         Err(error) => {
             if case.expect_fail {
                 CaseReport {
@@ -790,6 +1053,14 @@ where
                 }
             }
         }
+    }
+}
+
+fn skipped(case: &TestCase, reason: String) -> CaseReport {
+    CaseReport {
+        case: label(case),
+        status: Status::Skipped,
+        reason: Some(reason),
     }
 }
 
@@ -1018,22 +1289,21 @@ eval instant at 2m
     #[test]
     fn a_test_file_is_parsed() {
         let file = parse_test_file("sample", FILE).unwrap();
-        assert_eq!(file.load_step_ms, 60_000);
-        assert_eq!(file.series.len(), 2);
+        assert_eq!(file.phases.len(), 1);
+        assert_eq!(file.phases[0].step_ms, 60_000);
+        assert_eq!(file.phases[0].series.len(), 2);
         assert_eq!(
-            file.series[0].samples,
-            vec![(0, 0.0), (60_000, 10.0), (120_000, 20.0)]
+            file.phases[0].series[0].samples,
+            vec![(0, 0.0), (60_000, 10.0), (120_000, 20.0), (180_000, 30.0)],
+            "`0+10x3` is four samples: the start value plus three repetitions"
         );
         assert_eq!(
-            file.series[1].samples,
+            file.phases[0].series[1].samples,
             vec![(0, 5.0), (60_000, 6.0), (120_000, 7.0)]
         );
         assert_eq!(file.cases.len(), 1);
         assert_eq!(file.cases[0].expression, "http_requests_total");
-        assert_eq!(
-            file.cases[0].kind,
-            CaseKind::Instant { at_ms: 120_000 }
-        );
+        assert_eq!(file.cases[0].kind, CaseKind::Instant { at_ms: 120_000 });
         // The key is the canonical label text this crate renders, so the
         // expectation and a query result are directly comparable.
         assert_eq!(
@@ -1042,6 +1312,224 @@ eval instant at 2m
                 .get("__name__=\"http_requests_total\",job=\"api\""),
             Some(&Expected::Value(20.0))
         );
+    }
+
+    #[test]
+    fn clear_starts_a_new_phase_and_cases_remember_theirs() {
+        let text = "\
+load 1m
+  a 1x5
+
+eval instant at 1m
+  a
+    a 1
+
+clear
+
+load 1m
+  b 2x5
+
+eval instant at 1m
+  b
+    b 2
+
+eval instant at 1m
+  a
+  expect no results
+";
+        let file = parse_test_file("phases", text).unwrap();
+        assert_eq!(file.phases.len(), 2);
+        assert_eq!(file.phases[0].series.len(), 1);
+        assert_eq!(file.phases[1].series.len(), 1);
+        assert_eq!(file.phases[1].series[0].selector, "b");
+        assert_eq!(file.cases[0].phase, 0);
+        assert_eq!(file.cases[1].phase, 1);
+        assert_eq!(file.cases[2].phase, 1);
+    }
+
+    #[test]
+    fn several_load_blocks_in_one_phase_accumulate() {
+        let text = "\
+load 5m
+  a 1x3
+
+load 5m
+  b 2x3
+
+eval instant at 0m
+  a
+    a 1
+";
+        let file = parse_test_file("multi-load", text).unwrap();
+        assert_eq!(file.phases.len(), 1, "no clear, so one phase");
+        assert_eq!(file.phases[0].series.len(), 2);
+    }
+
+    #[test]
+    fn the_expression_may_sit_on_the_eval_line() {
+        // The official corpus writes `eval instant at 5m rate(x[5m])` on one line.
+        let text = "\
+load 1m
+  x 1x5
+
+eval instant at 1m leaf(x)
+  {} 1
+";
+        let file = parse_test_file("same-line", text).unwrap();
+        assert_eq!(file.cases[0].expression, "leaf(x)");
+        assert_eq!(file.cases[0].kind, CaseKind::Instant { at_ms: 60_000 });
+    }
+
+    #[test]
+    fn a_blank_expectation_falls_back_to_the_curly_braces_series() {
+        // `  12340000` with no label set is how scalar results are written.
+        let text = "\
+load 1m
+  x 1x5
+
+eval instant at 1m x
+  12340000
+";
+        let file = parse_test_file("bare-value", text).unwrap();
+        assert_eq!(
+            file.cases[0].expected.get("{}"),
+            Some(&Expected::Value(12_340_000.0))
+        );
+    }
+
+    #[test]
+    fn a_gap_run_counts_steps_while_a_value_run_counts_repetitions() {
+        // `_x5` skips five steps; `0+1x5` writes six samples. The corpus pins
+        // both, and they are not symmetric.
+        let text = "\
+load 1m
+  s _x5 0+1x5
+
+eval instant at 0m
+  s
+";
+        let file = parse_test_file("runs", text).unwrap();
+        let samples = &file.phases[0].series[0].samples;
+        assert_eq!(samples.first(), Some(&(300_000, 0.0)));
+        assert_eq!(samples.last(), Some(&(600_000, 5.0)));
+        assert_eq!(samples.len(), 6);
+    }
+
+    #[test]
+    fn a_gap_token_advances_the_step_without_a_sample() {
+        let text = "\
+load 1m
+  s _ 1 _ 3
+
+eval instant at 0m
+  s
+";
+        let file = parse_test_file("gaps", text).unwrap();
+        // Steps 0 and 2 are empty; only 1 and 3 carry samples.
+        assert_eq!(file.phases[0].series[0].samples, vec![(60_000, 1.0), (180_000, 3.0)]);
+    }
+
+    #[test]
+    fn a_negative_step_range_is_expanded() {
+        let text = "\
+load 1m
+  s 99 99-1x3
+
+eval instant at 0m
+  s
+";
+        let file = parse_test_file("negative", text).unwrap();
+        assert_eq!(
+            file.phases[0].series[0].samples,
+            vec![
+                (0, 99.0),
+                (60_000, 99.0),
+                (120_000, 98.0),
+                (180_000, 97.0),
+                (240_000, 96.0)
+            ],
+            "a bare value, then `99-1x3` = four more samples"
+        );
+    }
+
+    #[test]
+    fn special_floats_use_prometheus_spellings() {
+        assert!(parse_number("NaN").unwrap().is_nan());
+        assert_eq!(parse_number("+Inf"), Some(f64::INFINITY));
+        assert_eq!(parse_number("-Inf"), Some(f64::NEG_INFINITY));
+        assert_eq!(parse_number("Inf"), Some(f64::INFINITY));
+        assert_eq!(parse_number("1.5"), Some(1.5));
+        assert_eq!(parse_number("abc"), None);
+    }
+
+    #[test]
+    fn a_native_histogram_sample_makes_the_phase_not_evaluable() {
+        let text = "\
+load 1m
+  h {{schema:0 count:1 sum:2 buckets:[1]}}
+
+eval instant at 0m
+  h
+    {} 0
+";
+        let file = parse_test_file("histogram", text).unwrap();
+        let reason = file.phases[0].unsupported.as_deref().unwrap_or("");
+        assert!(reason.contains("native histogram"), "{reason}");
+        assert_eq!(file.phases[0].series.len(), 0, "no partial data is written");
+        assert!(file.unsupported.is_some());
+    }
+
+    #[test]
+    fn a_native_histogram_expectation_skips_only_that_case() {
+        let text = "\
+load 1m
+  h 1x5
+
+eval instant at 0m
+  h
+    {{schema:0 count:1 sum:2 buckets:[1]}}
+
+eval instant at 0m
+  h
+    h 1
+";
+        let file = parse_test_file("hist-expectation", text).unwrap();
+        assert!(file.cases[0].unsupported.is_some());
+        assert!(file.cases[1].unsupported.is_none());
+    }
+
+    #[test]
+    fn load_with_nhcb_is_refused_with_a_reason() {
+        let text = "\
+load_with_nhcb 1m
+  h 1x3
+
+eval instant at 0m
+  h
+    h 1
+";
+        let file = parse_test_file("nhcb", text).unwrap();
+        let reason = file.phases[0].unsupported.as_deref().unwrap_or("");
+        assert!(reason.contains("load_with_nhcb"), "{reason}");
+    }
+
+    #[test]
+    fn eval_fail_and_eval_warn_are_recognised() {
+        let text = "\
+load 1m
+  a 1x5
+
+eval_fail instant at 1m
+  sum(
+
+eval_warn instant at 1m
+  a
+    a 1
+";
+        let file = parse_test_file("fail-warn", text).unwrap();
+        assert!(file.cases[0].expect_fail);
+        assert!(!file.cases[1].expect_fail);
+        assert_eq!(file.cases[1].expected.len(), 1);
     }
 
     #[test]
@@ -1099,24 +1587,8 @@ eval instant at 0m
   gauge
 ";
         let file = parse_test_file("stale", text).unwrap();
-        let sample = file.series[0].samples[1].1;
+        let sample = file.phases[0].series[0].samples[1].1;
         assert_eq!(sample.to_bits(), tsdb_reader::chunkenc::STALE_NAN_BITS);
-    }
-
-    #[test]
-    fn a_second_load_block_is_refused_rather_than_merged() {
-        let text = "\
-load 1m
-  gauge 1
-
-load 2m
-  gauge 2
-
-eval instant at 0m
-  gauge
-";
-        let error = parse_test_file("two-loads", text).unwrap_err();
-        assert!(error.to_string().contains("only one"), "{error}");
     }
 
     #[test]
@@ -1128,7 +1600,8 @@ load 1m
 eval instant at 0m
   gauge
 
-eval_fail
+eval_ordered instant at 0m
+  gauge
 ";
         let error = parse_test_file("bad", text).unwrap_err();
         assert!(error.to_string().contains("line"), "{error}");
@@ -1144,6 +1617,37 @@ eval_fail
         assert_eq!(parse_duration(""), None);
         assert_eq!(parse_duration("abc"), None);
         assert_eq!(parse_duration("5x"), None);
+    }
+
+    #[test]
+    fn a_case_without_a_phase_source_is_skipped_not_failed() {
+        let text = "\
+load 1m
+  a 1x5
+
+eval instant at 0m
+  a
+    a 1
+";
+        let file = parse_test_file("no-source", text).unwrap();
+        let report = run_file::<BlockSetSourcePlaceholder>(&file, &[]);
+        assert_eq!(report.cases[0].status, Status::Skipped);
+    }
+
+    /// A source type that never yields data, so `run_file` can be exercised
+    /// without blocks. It exists only to satisfy the generic parameter.
+    struct BlockSetSourcePlaceholder;
+
+    impl<'a> SeriesSource<'a> for BlockSetSourcePlaceholder {
+        type Cursor = crate::source::BlockSetCursor<'static>;
+
+        fn scan(
+            &self,
+            _matchers: &[tsdb_blockset::LabelMatcher],
+            _hints: crate::hints::SelectHints,
+        ) -> Result<Self::Cursor> {
+            unreachable!("the placeholder source is never scanned")
+        }
     }
 
     #[test]

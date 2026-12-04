@@ -42,13 +42,14 @@ eval instant at 3m
   up{zone!=""}
   expect no results
 
-# The last sample is at 9m; five minutes later the series is one millisecond
-# outside the lookback window.
-eval instant at 13m
-  up{job="api"}
-    up{job="api"} 9
-
+# `0+1x10` is eleven samples, so the series ends at 10m. Five minutes later the
+# sample is exactly one lookback old, which is outside the window (open on the
+# left); one millisecond earlier it is still visible.
 eval instant at 14m
+  up{job="api"}
+    up{job="api"} 10
+
+eval instant at 15m
   up{job="api"}
   expect no results
 

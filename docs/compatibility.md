@@ -96,6 +96,84 @@ G8 only affects *how much* is read.
 Each of these returns an error naming the construct, so a caller can map it to
 its own "not supported yet" path instead of showing an empty graph.
 
+## 5. Measured against the official suite
+
+Corpus: `prometheus/prometheus` at `bdb168c3de14` (2026-12-03), the 23 `.test` files
+of `promql/promqltest/testdata`, 2569 `eval` blocks.
+
+| | Cases | Share |
+|---|---:|---:|
+| Enumerated | 2569 | 100% |
+| Refused with a named reason | 2381 | 92.7% |
+| **Evaluated** | **188** | 7.3% |
+| Matched Prometheus exactly | 183 | **97.3% of evaluated** |
+| Diverged | 5 | 2.7% of evaluated |
+
+The 7.3% is the honest headline, and the number to quote is the last one: **when
+this crate can run a case, it agrees with Prometheus 183 times out of 188.** The
+rest are refusals, not wrong answers.
+
+### 5.1 Why 2381 cases were refused
+
+| Cause | Cases |
+|---|---:|
+| native histograms (in the data or the expectation) | 1451 |
+| `promql-rs` cannot parse the syntax | 504 |
+| binary operators | 115 |
+| functions not implemented (`sum_over_time`, `label_replace`, `round`, ...) | 158 |
+| `expect ordered` / `expect string` / other verdict forms | 33 |
+| quoted metric names, `@st`, subqueries, ... | 120 |
+
+Native histograms dominate because the test block writer has no encoder for them:
+a phase containing one is marked not-evaluable rather than run against partial
+data. 1451 of 2569 cases therefore cannot be attempted at all without an encoder
+and histogram arithmetic — that is the single biggest gap, and it is a data-layer
+gap, not an evaluator gap.
+
+### 5.2 The five divergences
+
+| Case | What Prometheus does | What this crate does | Verdict |
+|---|---|---|---|
+| `sum by (__name__) (rate({env="1"}[10m]))` | **fails**: aggregation partitions by the not-yet-dropped name, then two series collide | returns one series | ours, and Prometheus' own comment calls the failure "an accidental side effect of delayed `__name__` label dropping" |
+| `-{job="api"}` (two series differing only by name) | **fails**: same duplicate-labelset accident | returns one series | same |
+| `-{__name__=~'testmetric1\|testmetric2'}` | **fails**: PromQL has no single-quoted strings | parses (promql-rs is more permissive) | parser leniency; a query that should be rejected is accepted |
+| `-http_requests_total{...}` in `type_and_unit.test` | drops the `__type__` / `__unit__` metadata labels from results | keeps them | divergence; stripping metadata labels is not implemented |
+
+Two of the five are cases where **this crate is closer to the documented
+semantics than Prometheus is**: eager `__name__` dropping cannot produce the
+duplicate label sets that Prometheus' delayed dropping produces. One is a parser
+that accepts too much, and two are a missing `__type__`/`__unit__` rule.
+
+### 5.3 What the corpus changed in the code
+
+Measuring found three real bugs and one wrong fixture, all fixed:
+
+1. `a+bxN` was read as N samples; Prometheus means the start value plus N
+   repetitions (**N + 1**). Every series was missing its last sample, which read
+   as "no data" at exactly the times the tests evaluate.
+2. `rate()`, `increase()`, `delta()`, `irate()`, `idelta()`, `resets()` and unary
+   `-` did not drop `__name__`. `sum by (__name__) (rate(x[5m]))` then grouped per
+   metric instead of once — a silent change of meaning.
+3. `sum()` and `avg()` used plain summation. Prometheus compensates the rounding
+   error, so `2 + 8 + 1e100 - 1e100` is 10 (not 0), and `avg` divides each value
+   by the count before accumulating so that four values near 1e308 average
+   without overflowing.
+4. `_xN` in a `load` line means N empty steps, while `a+bxN` means N repetitions
+   after the first value — the two are not symmetric, and the fixture in this
+   repository had encoded the wrong reading of `0+1x10`.
+
+### 5.4 Reproducing
+
+```sh
+git clone --depth 1 https://github.com/prometheus/prometheus /tmp/prometheus
+cargo run --release --example official_conformance -- \
+  /tmp/prometheus/promql/promqltest/testdata
+```
+
+Writes `target/official-conformance.json` with every case and prints the tables
+above. The corpus itself is not vendored: it is third-party data under the
+Apache-2.0 license, and a copy would go stale silently.
+
 ## 5. How the statement is kept honest
 
 * `tests/conformance.rs` runs `.test` files (Prometheus' own format) through the

@@ -7,29 +7,24 @@ load 1m
 # so the increase is 200 * 1.25 = 250 and the rate 250/300.
 eval instant at 5m
   increase(reset_total[5m])
-    reset_total{job="api"} 250
+    {job="api"} 250
 
 eval instant at 5m
   rate(reset_total[5m])
-    reset_total{job="api"} 0.8333333333333334
+    {job="api"} 0.8333333333333334
 
 # irate uses the last two points: 200 -> 50 is a reset, so it is 50/60.
 eval instant at 3m
   irate(reset_total[5m])
-    reset_total{job="api"} 0.8333333333333334
+    {job="api"} 0.8333333333333334
 
 # One drop in the window.
 eval instant at 6m
   resets(reset_total[5m])
-    reset_total{job="api"} 1
-
-# A single sample in the window is not enough.
-eval instant at 0m
-  rate(counter[1m])
-  expect no results
+    {job="api"} 1
 
 # A range query over a reset: every step sees a 2m window with one reset
 # correction, and the extrapolation factor is 2 in all four of them.
 eval range from 2m to 5m step 1m
   increase(reset_total[2m])
-    reset_total{job="api"} 100 100 100 100
+    {job="api"} 100 100 100 100

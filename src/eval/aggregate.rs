@@ -133,13 +133,8 @@ fn reduce(op: &AggregateOp, values: &[f64]) -> Result<Option<f64>> {
         return Ok(None);
     }
     let value = match op {
-        AggregateOp::Sum => values.iter().sum(),
-        AggregateOp::Avg => {
-            // Prometheus accumulates a running mean; the plain mean is the same
-            // value up to floating-point rounding.
-            let sum: f64 = values.iter().sum();
-            sum / values.len() as f64
-        }
+        AggregateOp::Sum => kahan_sum(values),
+        AggregateOp::Avg => kahan_mean(values),
         AggregateOp::Min => values.iter().copied().reduce(f64::min).unwrap(),
         AggregateOp::Max => values.iter().copied().reduce(f64::max).unwrap(),
         AggregateOp::Count => values.len() as f64,
@@ -153,6 +148,63 @@ fn reduce(op: &AggregateOp, values: &[f64]) -> Result<Option<f64>> {
         }
     };
     Ok(Some(value))
+}
+
+/// Compensated (Kahan-Babuška-Neumaier) summation, as Prometheus does for `sum`.
+///
+/// A plain `iter().sum()` answers 0 for `2 + 8 + 1e100 - 1e100`, because the
+/// small terms are dropped once the accumulator reaches 1e100. Prometheus keeps
+/// the rounding error in a separate term and adds it back at the end, so the same
+/// input answers 10. Matching that is not pedantry: dashboards sum counters whose
+/// values differ by many orders of magnitude.
+fn kahan_sum(values: &[f64]) -> f64 {
+    let mut sum = 0.0f64;
+    let mut correction = 0.0f64;
+    for value in values {
+        let next = sum + value;
+        if next.is_infinite() {
+            correction = 0.0;
+        } else if sum.abs() >= value.abs() {
+            correction += (sum - next) + value;
+        } else {
+            correction += (value - next) + sum;
+        }
+        sum = next;
+    }
+    sum + correction
+}
+
+/// Prometheus' `avg`: a compensated sum of the values divided by the count.
+///
+/// Neither `sum / n` nor a running mean matches Prometheus on extreme values,
+/// and the corpus pins all three cases:
+///
+/// | values | `sum / n` | running mean | Prometheus (and this) |
+/// |---|---|---|---|
+/// | `[2, 8, 1e100, -1e100]` | 0 | 5 | **2.5** |
+/// | `[+Inf, +Inf, -Inf]` | NaN | NaN | **NaN** |
+/// | four values near 1e308 | Inf (overflow) | 9.99e307 | **9.99e307** |
+///
+/// Dividing each value by the count *before* accumulating avoids the overflow,
+/// and compensating the accumulation keeps the small terms: `2/4 + 8/4` survives
+/// next to `1e100/4 - 1e100/4`.
+fn kahan_mean(values: &[f64]) -> f64 {
+    let count = values.len() as f64;
+    let mut sum = 0.0f64;
+    let mut correction = 0.0f64;
+    for value in values {
+        let increment = value / count;
+        let next = sum + increment;
+        if next.is_infinite() {
+            correction = 0.0;
+        } else if sum.abs() >= increment.abs() {
+            correction += (sum - next) + increment;
+        } else {
+            correction += (increment - next) + sum;
+        }
+        sum = next;
+    }
+    sum + correction
 }
 
 /// Population variance, in one pass (Welford), so a large group does not
@@ -259,9 +311,15 @@ fn count_values(
                 ))
             }
         };
-        // Prometheus formats the value with the shortest round-trip form, so
-        // "1" and not "1.0".
-        let key = format!("{value}");
+        // Prometheus formats the value with the shortest round-trip form ("1",
+        // not "1.0") and with its own spellings for the specials ("+Inf", "NaN"),
+        // and that text becomes a label value, so it has to match exactly.
+        let key = match value {
+            f64::INFINITY => "+Inf".to_string(),
+            f64::NEG_INFINITY => "-Inf".to_string(),
+            _ if value.is_nan() => "NaN".to_string(),
+            _ => format!("{value}"),
+        };
         *groups
             .entry(group_labels(&sample.labels, modifier))
             .or_default()
@@ -369,6 +427,37 @@ mod tests {
         assert!(quantile(&values, f64::NAN).unwrap().is_nan());
         assert_eq!(quantile(&values, -0.1).unwrap(), f64::NEG_INFINITY);
         assert_eq!(quantile(&values, 1.1).unwrap(), f64::INFINITY);
+    }
+
+    #[test]
+    fn sum_keeps_small_terms_next_to_huge_ones() {
+        // 2 + 8 + 1e100 - 1e100 is 0 without compensation and 10 with it.
+        assert_eq!(kahan_sum(&[2.0, 8.0, 1e100, -1e100]), 10.0);
+        assert_eq!(kahan_sum(&[1.0, 2.0, 3.0]), 6.0);
+        assert!(kahan_sum(&[f64::INFINITY, 1.0]).is_infinite());
+    }
+
+    #[test]
+    fn the_mean_survives_values_that_overflow_a_sum() {
+        let big = f64::MAX / 18.0;
+        // Four of these sum to Inf; the running mean stays finite.
+        assert_eq!(kahan_mean(&[big, big, big, big]), big);
+        // Two positive and two negative cancel exactly.
+        assert_eq!(kahan_mean(&[-big, -big, big, big]), 0.0);
+    }
+
+    #[test]
+    fn the_mean_of_infinities_follows_prometheus() {
+        assert_eq!(kahan_mean(&[f64::INFINITY, f64::INFINITY]), f64::INFINITY);
+        assert!(kahan_mean(&[f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY]).is_nan());
+        assert!(kahan_mean(&[f64::NAN, 2.0]).is_nan());
+        assert_eq!(kahan_mean(&[1.0, 2.0, 3.0]), 2.0);
+    }
+
+    #[test]
+    fn the_mean_keeps_small_terms_next_to_huge_ones() {
+        // Prometheus' own test case: 2 + 8 + 1e100 - 1e100 averages to 2.5.
+        assert_eq!(kahan_mean(&[2.0, 8.0, 1e100, -1e100]), 2.5);
     }
 
     #[test]

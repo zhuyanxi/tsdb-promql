@@ -25,7 +25,7 @@ mod support;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use support::conformance::block_set_for;
+use support::conformance::block_sets_for;
 use tsdb_promql::conformance::{
     parse_test_file, run_file, ConformanceReport, FileReport, TestFile,
 };
@@ -58,10 +58,13 @@ fn run(path: &Path) -> (TestFile, FileReport) {
         .to_string();
     let file = parse_test_file(&name, &text)
         .unwrap_or_else(|error| panic!("{name} does not parse: {error}"));
-    let (_dir, set) = block_set_for(&file)
+    let sets = block_sets_for(&file)
         .unwrap_or_else(|error| panic!("{name}: cannot build blocks: {error}"));
-    let source = BlockSetSource::new(&set);
-    let report = run_file(&file, &source);
+    let sources: Vec<BlockSetSource<'_>> = sets
+        .iter()
+        .map(|(_, set)| BlockSetSource::new(set))
+        .collect();
+    let report = run_file(&file, &sources);
     (file, report)
 }
 

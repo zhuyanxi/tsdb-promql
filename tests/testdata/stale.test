@@ -30,4 +30,4 @@ eval instant at 3m
 # rate() over a window that ends at the marker still uses the real samples.
 eval instant at 3m
   rate(s{job="api"}[3m])
-    s{job="api"} 0.016666666666666666
+    {job="api"} 0.016666666666666666

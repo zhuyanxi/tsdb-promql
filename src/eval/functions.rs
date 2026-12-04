@@ -22,6 +22,14 @@
 //! with `rangeStart = reference - range` and `rangeEnd = reference`, where
 //! `reference` is the evaluation timestamp shifted by `offset`.
 //!
+//! # The metric name is dropped
+//!
+//! Every function here returns a vector derived from a counter or a gauge over a
+//! window, so the result is no longer the metric it came from: Prometheus drops
+//! `__name__`, and so does this module (see `drop_metric_name`). Without it,
+//! `sum by (__name__) (rate(x[5m]))` would produce one group per metric instead of
+//! one, which is a silent change of meaning rather than a wrong digit.
+//!
 //! # Histograms
 //!
 //! `rate()` over a histogram counter needs `histogramRate`, which subtracts
@@ -32,7 +40,7 @@
 use promql_rs::ast::FunctionCall;
 use tsdb_blockset::{Sample, SampleValue};
 
-use super::{Evaluator, SeriesSource};
+use super::{drop_metric_name, Evaluator, SeriesSource};
 use crate::error::{Error, Result};
 use crate::value::{InstantSample, Value};
 
@@ -81,7 +89,7 @@ fn range_function<'a, S: SeriesSource<'a>>(
         let floats = floats_of(&item.points, call.func.name)?;
         if let Some(value) = extrapolated_rate(&floats, range_start, reference, range_ms, is_counter, is_rate)
         {
-            out.push(InstantSample::float(item.labels, value));
+            out.push(InstantSample::float(drop_metric_name(&item.labels), value));
         }
     }
     Ok(Value::Vector(out))
@@ -99,7 +107,7 @@ fn instant_rate<'a, S: SeriesSource<'a>>(
     for item in series {
         let floats = floats_of(&item.points, call.func.name)?;
         if let Some(value) = last_two_rate(&floats, is_counter, is_rate) {
-            out.push(InstantSample::float(item.labels, value));
+            out.push(InstantSample::float(drop_metric_name(&item.labels), value));
         }
     }
     Ok(Value::Vector(out))
@@ -123,7 +131,7 @@ fn resets<'a, S: SeriesSource<'a>>(
                 count += 1.0;
             }
         }
-        out.push(InstantSample::float(item.labels, count));
+        out.push(InstantSample::float(drop_metric_name(&item.labels), count));
     }
     Ok(Value::Vector(out))
 }
