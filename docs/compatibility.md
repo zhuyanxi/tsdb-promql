@@ -127,32 +127,33 @@ of `promql/promqltest/testdata`, 2569 `eval` blocks.
 | | Cases | Share |
 |---|---:|---:|
 | Enumerated | 2569 | 100% |
-| Refused with a named reason | 2268 | 88.3% |
-| **Evaluated** | **301** | 11.7% |
-| Matched Prometheus exactly | 295 | **98.0% of evaluated** |
-| Diverged | 6 | 2.0% of evaluated |
+| Refused with a named reason | 2130 | 82.9% |
+| **Evaluated** | **439** | 17.1% |
+| Matched Prometheus exactly | 433 | **98.6% of evaluated** |
+| Diverged | 6 | 1.4% of evaluated |
 
-The 11.7% is the honest headline, and the number to quote is the last one: **when
-this crate can run a case, it agrees with Prometheus 295 times out of 301.** The
-rest are refusals, not wrong answers. (Before the function batch of §5.5 this was
-183 of 188; the batch added 112 passes for one new divergence.)
+The 17.1% is the honest headline, and the number to quote is the last one: **when
+this crate can run a case, it agrees with Prometheus 433 times out of 439.** The
+rest are refusals, not wrong answers. Two rounds moved it: the function batch
+(183 -> 295, §5.5) and the native-histogram data layer (295 -> 433, §5.4).
 
-### 5.1 Why 2268 cases were refused
+### 5.1 Why 2130 cases are still refused
 
 | Cause | Cases |
 |---|---:|
-| native histograms (in the data or the expectation) | 1451 |
-| `promql-rs` cannot parse the syntax | 504 |
-| binary operators | 140 |
-| subqueries inside a function argument | 24 |
-| `expect ordered` / `expect string` / other verdict forms | 33 |
-| `timestamp()`, quoted metric names, `@st`, ... | 116 |
+| `promql-rs` cannot parse the syntax | 930 |
+| native histograms: arithmetic or expectation | 514 |
+| binary operators | 308 |
+| `histogram_quantile` / `histogram_count` / `histogram_sum` | 132 |
+| `absent_over_time`, `timestamp`, `sum_over_time` over a subquery | 74 |
+| `expect ordered` / `expect string` / other verdict forms | 24 |
+| `@st`, quoted metric names, subqueries | 148 |
 
-Native histograms dominate because the test block writer has no encoder for them:
-a phase containing one is marked not-evaluable rather than run against partial
-data. 1451 of 2569 cases therefore cannot be attempted at all without an encoder
-and histogram arithmetic — that is the single biggest gap, and it is a data-layer
-gap, not an evaluator gap.
+The histogram entry is now about **arithmetic and expectations**, not data: since
+§5.4 the fixtures can hold native histograms, so 1451 previously untouchable cases
+became reachable and 138 of them pass. What remains is `histogram_quantile` (72),
+`histogram_count` / `histogram_sum` (60), and cases whose *expected* value is a
+histogram literal (the comparison layer only speaks floats).
 
 ### 5.2 The six divergences
 
@@ -212,7 +213,56 @@ Measuring found three real bugs and one wrong fixture, all fixed:
     only a lookup, so any string is fine), and the corpus' `\xff` destination must
     be rejected.
 
-### 5.4 Reproducing
+### 5.4 The native-histogram data layer
+
+The test block writer could only produce float chunks, so any `.test` phase with a
+`{{schema:0 count:4 ...}}` sample was marked not-evaluable — 1451 of 2569 cases
+could not even be attempted. The writer now encodes `ENC_HISTOGRAM` chunks
+(`tests/support/histogram.rs`, `tests/support/bits.rs`), verified by reading the
+result back with the real decoder in `tests/histogram_writer.rs`:
+
+* counts stay `u64` (a 2^60 count round-trips exactly, which is the reason not to
+  store histograms as floats);
+* the delta-of-delta scheme is reproduced faithfully, including the detail that
+  the decoder accumulates **twice** (field → `dod` → `delta`), so the encoder
+  writes the change of the change;
+* each chunk carries one layout, and a series that switches schema, threshold or
+  kind starts a new chunk — otherwise the chunks overlap in time, which the reader
+  rejects;
+* float and histogram samples of the same series coexist in one block, in time
+  order, because the index stores chunk references in file order.
+
+What this does **not** give you: histogram *arithmetic*. `rate()` over a histogram
+counter, `sum()` of histograms and `histogram_quantile()` are still refused, and a
+case whose expected value is a histogram literal is still skipped because the
+comparison layer speaks floats. That is gap G5, and it is the next piece of work —
+the data is now real, the maths is not.
+
+Fixing the data also exposed four evaluation rules that only matter once histograms
+are present:
+
+| Rule | Why |
+|---|---|
+| `clamp*` returns `NaN` for every sample when a bound is `NaN` | `NaN` compares false with everything, so a plain clamp would pick a bound instead |
+| `scalar()` counts only float samples | a vector with one float and one histogram still has "one float in it", so it yields that value |
+| `topk` / `bottomk` ignore histogram samples | there is no order on a float axis, so Prometheus drops them instead of inventing one |
+| element-wise maths skips histograms | `clamp` over a series that alternates between kinds returns only the floats |
+
+Two smaller ones: `label_join` takes three arguments (joining nothing deletes the
+label), and `quantile` sorts `NaN` **first**, which is Go's `sort.Float64Slice`
+order — sorting NaN last gives the same numbers at the opposite quantiles.
+
+Adding `*_over_time`, `label_replace` / `label_join`, the element-wise functions and
+`absent` / `scalar` / `vector` / `sort` took the corpus from 183 to 295 passes,
+188 to 301 evaluated cases, and introduced one new divergence class (§5.2).
+
+### 5.5 The function batch
+
+Adding `*_over_time`, `label_replace` / `label_join`, the element-wise functions and
+`absent` / `scalar` / `vector` / `sort` took the corpus from 183 to 295 passes (188
+to 301 evaluated cases) and introduced one new divergence class (§5.2).
+
+### 5.6 Reproducing
 
 ```sh
 git clone --depth 1 https://github.com/prometheus/prometheus /tmp/prometheus
@@ -223,14 +273,6 @@ cargo run --release --example official_conformance -- \
 Writes `target/official-conformance.json` with every case and prints the tables
 above. The corpus itself is not vendored: it is third-party data under the
 Apache-2.0 license, and a copy would go stale silently.
-
-### 5.5 The function batch
-
-Adding `*_over_time`, `label_replace` / `label_join`, the element-wise functions and
-`absent` / `scalar` / `vector` / `sort` took the corpus from 183 to 295 passes,
-188 to 301 evaluated cases, and introduced one new divergence class (§5.2). The
-remaining refusals are dominated by native histograms (1451) and parser syntax
-(504) — neither is fixable in the evaluator.
 
 ## 5. How the statement is kept honest
 

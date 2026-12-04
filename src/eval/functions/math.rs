@@ -97,6 +97,11 @@ pub(crate) fn call<'a, S: SeriesSource<'a>>(
                 // returns an empty vector rather than an error.
                 return Ok(Value::Vector(Vec::new()));
             }
+            // A NaN bound makes every comparison false, and Prometheus lets that
+            // propagate: the whole result is NaN.
+            if min.is_nan() || max.is_nan() {
+                return Ok(Value::Vector(map_samples(samples, "clamp", |_| f64::NAN)?));
+            }
             Ok(Value::Vector(map_samples(samples, "clamp", move |value| {
                 // NaN compares false with everything, so a plain clamp would
                 // replace it with a bound. Prometheus keeps it NaN.
@@ -111,6 +116,9 @@ pub(crate) fn call<'a, S: SeriesSource<'a>>(
             let arguments = expect_arity(call, 2)?;
             let samples = vector_argument(evaluator, arguments[0], ts, "clamp_min")?;
             let min = scalar_argument(evaluator, arguments[1], ts, "clamp_min")?;
+            if min.is_nan() {
+                return Ok(Value::Vector(map_samples(samples, "clamp_min", |_| f64::NAN)?));
+            }
             Ok(Value::Vector(map_samples(samples, "clamp_min", move |value| {
                 if value.is_nan() {
                     value
@@ -123,6 +131,9 @@ pub(crate) fn call<'a, S: SeriesSource<'a>>(
             let arguments = expect_arity(call, 2)?;
             let samples = vector_argument(evaluator, arguments[0], ts, "clamp_max")?;
             let max = scalar_argument(evaluator, arguments[1], ts, "clamp_max")?;
+            if max.is_nan() {
+                return Ok(Value::Vector(map_samples(samples, "clamp_max", |_| f64::NAN)?));
+            }
             Ok(Value::Vector(map_samples(samples, "clamp_max", move |value| {
                 if value.is_nan() {
                     value
@@ -163,22 +174,26 @@ fn signum(value: f64) -> f64 {
     }
 }
 
-fn map_samples<F>(samples: Vec<InstantSample>, function: &str, map: F) -> Result<Vec<InstantSample>>
+/// Applies `map` to the float samples and drops the histograms.
+///
+/// Prometheus' element-wise functions do the same: a histogram has no place on the
+/// float axis that `clamp` or `round` works on, so it is left out of the result
+/// rather than turned into an error or a guess. The corpus pins it — `clamp` over
+/// a series that alternates between floats and histograms returns only the floats.
+fn map_samples<F>(samples: Vec<InstantSample>, _function: &str, map: F) -> Result<Vec<InstantSample>>
 where
     F: Fn(f64) -> f64,
 {
-    samples
+    Ok(samples
         .into_iter()
-        .map(|sample| match sample.value {
-            SampleValue::Float(value) => Ok(InstantSample {
+        .filter_map(|sample| match sample.value {
+            SampleValue::Float(value) => Some(InstantSample {
                 labels: super::super::drop_metric_name(&sample.labels),
                 value: SampleValue::Float(map(value)),
             }),
-            _ => Err(Error::Unsupported(format!(
-                "{function}() over a histogram sample is not evaluated"
-            ))),
+            _ => None,
         })
-        .collect()
+        .collect())
 }
 
 /// The instant-vector argument of a function.

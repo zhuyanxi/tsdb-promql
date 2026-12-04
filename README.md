@@ -35,8 +35,10 @@ PromQL AST ──► SeriesSource ──► BlockSet ──► SampleStream
 ## What it does not do
 
 No scraping, no alerting, no rules, no HTTP API, no writes, and no full PromQL
-engine. `docs/compatibility.md` lists the supported surface and the gaps;
-`docs/conformance.md` is the measured verdict for each one.
+engine. Histogram *data* is read, written by the test fixtures and carried through
+to Arrow; histogram *arithmetic* is not implemented. `docs/compatibility.md` lists
+the supported surface and the gaps; `docs/conformance.md` is the measured verdict
+for each one.
 
 ## Example
 

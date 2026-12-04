@@ -110,12 +110,19 @@ fn scalar<'a, S: SeriesSource<'a>>(
     };
     match evaluator.eval(argument, ts)? {
         Value::Scalar(value) => Ok(Value::Scalar(value)),
-        Value::Vector(samples) if samples.len() == 1 => Ok(Value::Scalar(
-            samples[0].as_float().unwrap_or(f64::NAN),
-        )),
-        // One sample or none: Prometheus answers NaN rather than failing, so a
-        // dashboard shows "no value" instead of an error.
-        Value::Vector(_) => Ok(Value::Scalar(f64::NAN)),
+        // `scalar()` looks only at float samples: a histogram is not a value it
+        // can report, so a vector with one float and one histogram still yields
+        // that float. With zero or two floats the answer is NaN, so a dashboard
+        // shows "no value" rather than an error.
+        Value::Vector(samples) => {
+            let mut floats = samples
+                .iter()
+                .filter_map(|sample| sample.as_float());
+            match (floats.next(), floats.next()) {
+                (Some(value), None) => Ok(Value::Scalar(value)),
+                _ => Ok(Value::Scalar(f64::NAN)),
+            }
+        }
         other => Err(Error::Unsupported(format!(
             "scalar() over {} is not evaluated",
             other.type_name()

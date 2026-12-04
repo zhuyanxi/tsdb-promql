@@ -69,13 +69,49 @@ use crate::query::{execute, Query, QueryResult};
 use crate::source::SeriesSource;
 use crate::value::render_value;
 
+/// A native histogram as a `.test` file declares it.
+///
+/// The file writes `{{schema:0 count:4 sum:10 buckets:[1 0 0 1]}}`; counts are
+/// absolute per bucket and the spans the chunk needs are derived from them, so
+/// this mirrors the file rather than the storage layout.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistogramFixture {
+    /// Total observation count.
+    pub count: u64,
+    /// Observations in the zero bucket.
+    pub zero_count: u64,
+    /// Sum of the observations.
+    pub sum: f64,
+    /// Bucket resolution, 0 for the common case.
+    pub schema: i32,
+    /// Width of the zero bucket.
+    pub zero_threshold: f64,
+    /// Positive bucket counts, absolute, index 0 being the bucket after zero.
+    pub buckets: Vec<i64>,
+    /// Negative bucket counts, absolute, index 0 being the bucket below zero.
+    pub negative_buckets: Vec<i64>,
+    /// Explicit bounds for the custom-buckets schema.
+    pub custom_values: Vec<f64>,
+    /// Reset hint the file declares.
+    pub counter_reset_hint: tsdb_reader::CounterResetHint,
+}
+
+/// One sample in a `load` line.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FixtureSample {
+    /// A float sample.
+    Float(f64),
+    /// A native histogram sample.
+    Histogram(HistogramFixture),
+}
+
 /// One series in a `load` block.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadSeries {
     /// The text of the selector, metric name and braces included.
     pub selector: String,
-    /// Samples as `(offset from zero, value)`, with `_` steps already dropped.
-    pub samples: Vec<(i64, f64)>,
+    /// Samples as `(offset from zero, sample)`, with `_` steps already dropped.
+    pub samples: Vec<(i64, FixtureSample)>,
     /// 1-based line number, for diagnostics.
     pub line: usize,
 }
@@ -399,14 +435,6 @@ pub fn parse_test_file(name: &str, text: &str) -> Result<TestFile> {
             // cannot represent makes the whole phase not-evaluable. Bailing out on
             // the line keeps the rest of the file measurable: the cases that do
             // not touch this phase still run.
-            if trimmed.contains("{{") {
-                mark_unsupported(
-                    &mut phases[current_phase],
-                    &mut file_unsupported,
-                    format!("native histogram samples at line {number} are not encodable"),
-                );
-                continue;
-            }
             if trimmed.contains("@st") {
                 mark_unsupported(
                     &mut phases[current_phase],
@@ -425,7 +453,19 @@ pub fn parse_test_file(name: &str, text: &str) -> Result<TestFile> {
                     continue;
                 }
             }
-            let (series, _) = parse_load_series(trimmed, step_ms, number)?;
+            let series = match parse_load_series(trimmed, step_ms, number) {
+                Ok(series) => series,
+                Err(error) => {
+                    // One unrepresentable series should not cost the file's other
+                    // phases: mark this phase not-evaluable and keep going.
+                    mark_unsupported(
+                        &mut phases[current_phase],
+                        &mut file_unsupported,
+                        error.to_string(),
+                    );
+                    continue;
+                }
+            };
             if !series.samples.is_empty() {
                 phases[current_phase].series.push(series);
             }
@@ -608,22 +648,18 @@ fn split_selector(line: &str) -> Option<(String, &str)> {
     None
 }
 
-fn parse_load_series(line: &str, step_ms: i64, number: usize) -> Result<(LoadSeries, bool)> {
+fn parse_load_series(line: &str, step_ms: i64, number: usize) -> Result<LoadSeries> {
     let (selector, values) = split_selector(line)
         .ok_or_else(|| parse_error(number, "a load line needs a selector and values"))?;
-    let (samples, histogram) = parse_series_tokens(values, step_ms, number)?;
+    let samples = parse_series_tokens(values, step_ms, number)?;
     // A line of nothing but `_` is a series that exists in the file but holds no
     // sample, which the corpus uses to test "empty series". It occupies no space
     // in a block, so the caller simply does not store it.
-    let _ = histogram;
-    Ok((
-        LoadSeries {
-            selector,
-            samples,
-            line: number,
-        },
-        histogram,
-    ))
+    Ok(LoadSeries {
+        selector,
+        samples,
+        line: number,
+    })
 }
 
 /// Expands the value tokens of a `load` line.
@@ -634,10 +670,9 @@ fn parse_series_tokens(
     values: &str,
     step_ms: i64,
     number: usize,
-) -> Result<(Vec<(i64, f64)>, bool)> {
-    let mut samples = Vec::new();
+) -> Result<Vec<(i64, FixtureSample)>> {
+    let mut samples: Vec<(i64, FixtureSample)> = Vec::new();
     let mut step_index = 0i64;
-    let mut histogram = false;
 
     let tokens: Vec<&str> = values.split_whitespace().collect();
     let mut index = 0usize;
@@ -646,22 +681,42 @@ fn parse_series_tokens(
         if token.starts_with("{{") {
             // A histogram literal contains spaces, so it occupies several
             // whitespace tokens: consume up to the one that closes it.
-            histogram = true;
+            // A literal can hold two `{{...}}` groups (`start+step xN`), so the
+            // token is only complete when the braces balance — stopping at the
+            // first `}}` would cut the step half off.
             let mut consumed = 1usize;
-            let mut last = token;
-            while !last.contains("}}") && index + consumed < tokens.len() {
-                last = tokens[index + consumed];
+            let mut text = token.to_string();
+            while brace_balance(&text) != 0 && index + consumed < tokens.len() {
+                text.push(' ');
+                text.push_str(tokens[index + consumed]);
                 consumed += 1;
             }
-            // `{{...}}xN` also means N further repetitions.
-            step_index += repeat_suffix(last).unwrap_or(0) + 1;
+            let last = tokens[index + consumed - 1];
+            let literal = tokens[index..index + consumed].join(" ");
+            let repetition = repeat_suffix(last).unwrap_or(0) + 1;
+            // `{{...}}+{{...}}xN` is a counter: the first literal is the starting
+            // point and each step adds the second, exactly like `0+10x10` does for
+            // floats.
+            let (base, increment) = parse_histogram_expression(&literal, number)?;
+            for step in 0..repetition {
+                let sample = if step == 0 {
+                    base.clone()
+                } else {
+                    add_histograms(&base, &scale_histogram(&increment, step), number)?
+                };
+                samples.push((
+                    step_index * step_ms,
+                    FixtureSample::Histogram(sample),
+                ));
+                step_index += 1;
+            }
             index += consumed;
             continue;
         }
         if token == "stale" {
             samples.push((
                 step_index * step_ms,
-                f64::from_bits(tsdb_reader::chunkenc::STALE_NAN_BITS),
+                FixtureSample::Float(f64::from_bits(tsdb_reader::chunkenc::STALE_NAN_BITS)),
             ));
             step_index += 1;
             index += 1;
@@ -691,7 +746,10 @@ fn parse_series_tokens(
             // the evaluation time the tests use.
             let total = count + 1;
             for offset in 0..total {
-                samples.push(((step_index + offset) * step_ms, start + step * offset as f64));
+                samples.push((
+                    (step_index + offset) * step_ms,
+                    FixtureSample::Float(start + step * offset as f64),
+                ));
             }
             step_index += total;
             index += 1;
@@ -699,11 +757,270 @@ fn parse_series_tokens(
         }
         let value = parse_number(token)
             .ok_or_else(|| parse_error(number, &format!("cannot parse the value {token:?}")))?;
-        samples.push((step_index * step_ms, value));
+        samples.push((step_index * step_ms, FixtureSample::Float(value)));
         step_index += 1;
         index += 1;
     }
-    Ok((samples, histogram))
+    Ok(samples)
+}
+
+/// `{{` minus `}}` occurrences: zero means the literal is complete.
+fn brace_balance(text: &str) -> i32 {
+    let opens = text.matches("{{").count() as i32;
+    let closes = text.matches("}}").count() as i32;
+    opens - closes
+}
+
+/// Parses `{{...}}` or `{{...}}+{{...}}` into a base and a per-step increment.
+fn parse_histogram_expression(
+    literal: &str,
+    number: usize,
+) -> Result<(HistogramFixture, HistogramFixture)> {
+    let parts = split_histogram_parts(literal);
+    let base = parse_histogram_literal(parts[0], number)?;
+    let increment = match parts.len() {
+        1 => empty_histogram(&base),
+        2 => parse_histogram_literal(parts[1], number)?,
+        count => {
+            return Err(parse_error(
+                number,
+                &format!("a histogram expression has at most two parts, got {count}"),
+            ))
+        }
+    };
+    Ok((base, increment))
+}
+
+/// Splits `{{a}}+{{b}}` on the `+` between the literals, not inside them.
+fn split_histogram_parts(literal: &str) -> Vec<&str> {
+    let mut depth = 0i32;
+    for (index, character) in literal.char_indices() {
+        match character {
+            '{' | '[' => depth += 1,
+            '}' | ']' => depth -= 1,
+            '+' if depth == 0 => return vec![literal[..index].trim(), literal[index + 1..].trim()],
+            _ => {}
+        }
+    }
+    vec![literal.trim()]
+}
+
+/// A histogram with the same layout as `like` and every count zero.
+fn empty_histogram(like: &HistogramFixture) -> HistogramFixture {
+    HistogramFixture {
+        count: 0,
+        zero_count: 0,
+        sum: 0.0,
+        schema: like.schema,
+        zero_threshold: like.zero_threshold,
+        buckets: vec![0; like.buckets.len()],
+        negative_buckets: vec![0; like.negative_buckets.len()],
+        custom_values: like.custom_values.clone(),
+        counter_reset_hint: like.counter_reset_hint,
+    }
+}
+
+/// Adds two histograms bucket by bucket.
+fn add_histograms(
+    left: &HistogramFixture,
+    right: &HistogramFixture,
+    number: usize,
+) -> Result<HistogramFixture> {
+    if left.schema != right.schema || left.zero_threshold != right.zero_threshold {
+        return Err(parse_error(
+            number,
+            "cannot add histograms with different layouts",
+        ));
+    }
+    Ok(HistogramFixture {
+        count: left.count.saturating_add(right.count),
+        zero_count: left.zero_count.saturating_add(right.zero_count),
+        sum: left.sum + right.sum,
+        schema: left.schema,
+        zero_threshold: left.zero_threshold,
+        buckets: add_buckets(&left.buckets, &right.buckets),
+        negative_buckets: add_buckets(&left.negative_buckets, &right.negative_buckets),
+        custom_values: left.custom_values.clone(),
+        counter_reset_hint: left.counter_reset_hint,
+    })
+}
+
+fn add_buckets(left: &[i64], right: &[i64]) -> Vec<i64> {
+    let len = left.len().max(right.len());
+    (0..len)
+        .map(|index| {
+            left.get(index).copied().unwrap_or(0) + right.get(index).copied().unwrap_or(0)
+        })
+        .collect()
+}
+
+fn scale_histogram(histogram: &HistogramFixture, factor: i64) -> HistogramFixture {
+    HistogramFixture {
+        count: histogram.count.saturating_mul(factor.max(0) as u64),
+        zero_count: histogram.zero_count.saturating_mul(factor.max(0) as u64),
+        sum: histogram.sum * factor as f64,
+        schema: histogram.schema,
+        zero_threshold: histogram.zero_threshold,
+        buckets: histogram.buckets.iter().map(|value| value * factor).collect(),
+        negative_buckets: histogram
+            .negative_buckets
+            .iter()
+            .map(|value| value * factor)
+            .collect(),
+        custom_values: histogram.custom_values.clone(),
+        counter_reset_hint: histogram.counter_reset_hint,
+    }
+}
+
+/// Parses `{{schema:0 count:4 sum:10 buckets:[1 0 0 1]}}`.
+fn parse_histogram_literal(literal: &str, number: usize) -> Result<HistogramFixture> {
+    let Some(start) = literal.find("{{") else {
+        return Err(parse_error(number, "a histogram literal starts with `{{`"));
+    };
+    let Some(end) = literal.rfind("}}") else {
+        return Err(parse_error(number, "a histogram literal ends with `}}`"));
+    };
+    let body = &literal[start + 2..end];
+
+    let mut fixture = HistogramFixture {
+        count: 0,
+        zero_count: 0,
+        sum: 0.0,
+        schema: 0,
+        zero_threshold: 0.0,
+        buckets: Vec::new(),
+        negative_buckets: Vec::new(),
+        custom_values: Vec::new(),
+        counter_reset_hint: tsdb_reader::CounterResetHint::Unknown,
+    };
+
+    for field in split_histogram_fields(body) {
+        let Some((name, value)) = field.split_once(':') else {
+            return Err(parse_error(
+                number,
+                &format!("a histogram field needs `name:value`, got {field:?}"),
+            ));
+        };
+        let value = value.trim();
+        match name.trim() {
+            "count" => fixture.count = parse_uint(value, number)?,
+            "z_bucket" => fixture.zero_count = parse_uint(value, number)?,
+            "sum" => {
+                fixture.sum = parse_number(value).ok_or_else(|| {
+                    parse_error(number, &format!("cannot parse the histogram sum {value:?}"))
+                })?
+            }
+            "schema" => {
+                fixture.schema = value.parse().map_err(|_| {
+                    parse_error(number, &format!("cannot parse the histogram schema {value:?}"))
+                })?
+            }
+            "z_bucket_w" => {
+                fixture.zero_threshold = parse_number(value).ok_or_else(|| {
+                    parse_error(
+                        number,
+                        &format!("cannot parse the zero bucket width {value:?}"),
+                    )
+                })?
+            }
+            "buckets" => fixture.buckets = parse_int_list(value, number)?,
+            "n_buckets" => fixture.negative_buckets = parse_int_list(value, number)?,
+            "custom_values" => {
+                fixture.custom_values = parse_float_list(value, number)?;
+            }
+            "counter_reset_hint" => {
+                fixture.counter_reset_hint = match value {
+                    "unknown" => tsdb_reader::CounterResetHint::Unknown,
+                    "reset" => tsdb_reader::CounterResetHint::CounterReset,
+                    "not_reset" => tsdb_reader::CounterResetHint::NotCounterReset,
+                    "gauge" => tsdb_reader::CounterResetHint::GaugeType,
+                    other => {
+                        return Err(parse_error(
+                            number,
+                            &format!("unknown counter reset hint {other:?}"),
+                        ))
+                    }
+                }
+            }
+            // `offset` annotates a bucket position in one corpus line; it does
+            // not change the counts, and the format has no field for it.
+            "offset" => {}
+            other => {
+                return Err(parse_error(
+                    number,
+                    &format!("unknown histogram field {other:?}"),
+                ))
+            }
+        }
+    }
+    Ok(fixture)
+}
+
+/// Splits `schema:0 count:4 buckets:[1 0 1]` on spaces that are not inside
+/// brackets.
+fn split_histogram_fields(body: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut depth = 0i32;
+    for character in body.chars() {
+        match character {
+            '[' => {
+                depth += 1;
+                current.push(character);
+            }
+            ']' => {
+                depth -= 1;
+                current.push(character);
+            }
+            ' ' | '\t' if depth == 0 => {
+                if !current.trim().is_empty() {
+                    out.push(std::mem::take(&mut current));
+                }
+            }
+            _ => current.push(character),
+        }
+    }
+    if !current.trim().is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+fn parse_uint(value: &str, number: usize) -> Result<u64> {
+    value
+        .trim()
+        .parse()
+        .map_err(|_| parse_error(number, &format!("cannot parse the count {value:?}")))
+}
+
+fn parse_int_list(value: &str, number: usize) -> Result<Vec<i64>> {
+    let inner = strip_brackets(value);
+    inner
+        .split_whitespace()
+        .map(|item| {
+            item.parse::<i64>().map_err(|_| {
+                parse_error(number, &format!("cannot parse the bucket count {item:?}"))
+            })
+        })
+        .collect()
+}
+
+fn parse_float_list(value: &str, number: usize) -> Result<Vec<f64>> {
+    let inner = strip_brackets(value);
+    inner
+        .split_whitespace()
+        .map(|item| {
+            parse_number(item).ok_or_else(|| {
+                parse_error(number, &format!("cannot parse the custom bound {item:?}"))
+            })
+        })
+        .collect()
+}
+
+fn strip_brackets(value: &str) -> &str {
+    let value = value.trim();
+    let value = value.strip_prefix('[').unwrap_or(value);
+    value.strip_suffix(']').unwrap_or(value)
 }
 
 /// `a+bxN`, `a-bxN` and `axN` (N repetitions of a constant).
@@ -1288,6 +1605,18 @@ fn format_f64(value: f64) -> String {
 mod tests {
     use super::*;
 
+    /// The float samples of a series, so assertions can stay in `(t, value)` form.
+    fn floats_of(series: &LoadSeries) -> Vec<(i64, f64)> {
+        series
+            .samples
+            .iter()
+            .filter_map(|(timestamp, sample)| match sample {
+                FixtureSample::Float(value) => Some((*timestamp, *value)),
+                FixtureSample::Histogram(_) => None,
+            })
+            .collect()
+    }
+
     const FILE: &str = r#"
 # a comment
 load 1m
@@ -1306,12 +1635,12 @@ eval instant at 2m
         assert_eq!(file.phases[0].step_ms, 60_000);
         assert_eq!(file.phases[0].series.len(), 2);
         assert_eq!(
-            file.phases[0].series[0].samples,
+            floats_of(&file.phases[0].series[0]),
             vec![(0, 0.0), (60_000, 10.0), (120_000, 20.0), (180_000, 30.0)],
             "`0+10x3` is four samples: the start value plus three repetitions"
         );
         assert_eq!(
-            file.phases[0].series[1].samples,
+            floats_of(&file.phases[0].series[1]),
             vec![(0, 5.0), (60_000, 6.0), (120_000, 7.0)]
         );
         assert_eq!(file.cases.len(), 1);
@@ -1422,7 +1751,7 @@ eval instant at 0m
   s
 ";
         let file = parse_test_file("runs", text).unwrap();
-        let samples = &file.phases[0].series[0].samples;
+        let samples = floats_of(&file.phases[0].series[0]);
         assert_eq!(samples.first(), Some(&(300_000, 0.0)));
         assert_eq!(samples.last(), Some(&(600_000, 5.0)));
         assert_eq!(samples.len(), 6);
@@ -1439,7 +1768,10 @@ eval instant at 0m
 ";
         let file = parse_test_file("gaps", text).unwrap();
         // Steps 0 and 2 are empty; only 1 and 3 carry samples.
-        assert_eq!(file.phases[0].series[0].samples, vec![(60_000, 1.0), (180_000, 3.0)]);
+        assert_eq!(
+            floats_of(&file.phases[0].series[0]),
+            vec![(60_000, 1.0), (180_000, 3.0)]
+        );
     }
 
     #[test]
@@ -1453,7 +1785,7 @@ eval instant at 0m
 ";
         let file = parse_test_file("negative", text).unwrap();
         assert_eq!(
-            file.phases[0].series[0].samples,
+            floats_of(&file.phases[0].series[0]),
             vec![
                 (0, 99.0),
                 (60_000, 99.0),
@@ -1476,20 +1808,44 @@ eval instant at 0m
     }
 
     #[test]
-    fn a_native_histogram_sample_makes_the_phase_not_evaluable() {
+    fn a_native_histogram_literal_is_parsed_into_a_sample() {
         let text = "\
 load 1m
-  h {{schema:0 count:1 sum:2 buckets:[1]}}
+  h {{schema:1 count:4 sum:10 z_bucket:1 z_bucket_w:0.001 buckets:[1 0 2] n_buckets:[3]}}
 
 eval instant at 0m
   h
-    {} 0
+    h 0
 ";
         let file = parse_test_file("histogram", text).unwrap();
-        let reason = file.phases[0].unsupported.as_deref().unwrap_or("");
-        assert!(reason.contains("native histogram"), "{reason}");
-        assert_eq!(file.phases[0].series.len(), 0, "no partial data is written");
-        assert!(file.unsupported.is_some());
+        assert_eq!(file.phases[0].series.len(), 1);
+        let (_, sample) = &file.phases[0].series[0].samples[0];
+        let FixtureSample::Histogram(histogram) = sample else {
+            panic!("expected a histogram sample, got {sample:?}");
+        };
+        assert_eq!(histogram.count, 4);
+        assert_eq!(histogram.zero_count, 1);
+        assert_eq!(histogram.sum, 10.0);
+        assert_eq!(histogram.schema, 1);
+        assert_eq!(histogram.zero_threshold, 0.001);
+        assert_eq!(histogram.buckets, vec![1, 0, 2]);
+        assert_eq!(histogram.negative_buckets, vec![3]);
+    }
+
+    #[test]
+    fn a_histogram_literal_can_be_repeated() {
+        let text = "\
+load 1m
+  h {{schema:0 count:2 sum:3}}x2
+
+eval instant at 0m
+  h
+    h 0
+";
+        let file = parse_test_file("repeat", text).unwrap();
+        let samples = &file.phases[0].series[0].samples;
+        assert_eq!(samples.len(), 3, "x2 is three samples");
+        assert_eq!(samples[2].0, 120_000);
     }
 
     #[test]
@@ -1600,8 +1956,13 @@ eval instant at 0m
   gauge
 ";
         let file = parse_test_file("stale", text).unwrap();
-        let sample = file.phases[0].series[0].samples[1].1;
-        assert_eq!(sample.to_bits(), tsdb_reader::chunkenc::STALE_NAN_BITS);
+        let sample = &file.phases[0].series[0].samples[1].1;
+        match sample {
+            FixtureSample::Float(bits) => {
+                assert_eq!(bits.to_bits(), tsdb_reader::chunkenc::STALE_NAN_BITS)
+            }
+            other => panic!("expected a float sample, got {other:?}"),
+        }
     }
 
     #[test]

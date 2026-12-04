@@ -145,7 +145,7 @@ decides that a series is "stale", which sample is "the last one", or how
 | error propagation | `Error` propagated, never swallowed | ✅ |
 | **owned (`'static`) cursors** | iterators borrow the `BlockSet` | ❌ **G3** |
 | **per-series sample bounds** | none | ⚠️ added by this crate |
-| **histogram series in fixtures** | the hand-written test writer emits floats only, but `tests/data/prom-block` is a real Prometheus block with integer and float histograms | ⚠️ **G4** |
+| **histogram series in fixtures** | the test writer now encodes `ENC_HISTOGRAM` chunks, verified by round-trip | ✅ **G4 closed** |
 
 The contract is sufficient. The one real gap is that `MergedSeriesSet<'a>`
 borrows the block set, which cannot satisfy DataFusion's `'static` stream; see
@@ -158,8 +158,8 @@ G3 for the chosen bridge.
 | **G1** | `promql-rs` panics on zero-argument functions | a query could abort the process | every parse goes through `catch_unwind`; returns `Error::Parse`. Regression test in `tests/baseline_parser.rs` |
 | **G2** | `promql-rs` regex dialect (grammar-level) and `tsdb-reader`'s `regex` crate are not RE2 | exotic expressions may match differently than Prometheus | documented; the anchored semantics are shared, tests cover the common operators |
 | **G3** | no owned cursor in `tsdb-blockset`; DataFusion needs `'static` | the DataFusion scan re-opens a series set per page, so its cost is `O(series^2 / page)`: measured **20.7x slower than the adapter at 20 000 series** (988 ms vs 48 ms), and each extra partition multiplies the metadata walk (8 partitions = 2.4x the wall clock of 1) | `PagedCursor` with a 1024-series default page (2.7x better than 256 at 20k, +10 MiB); one partition until the cursor is owned; correctness pinned by a page-size-invariance test. Real fix: owned cursors upstream (`docs/performance.md` §5.2) |
-| **G4** | the hand-written test block writer emits float chunks only | a fixture with a *chosen* histogram layout cannot be written, so boundary tests on histogram data use the Prometheus-written block instead | `tests/data/prom-block` (real integer histograms with 2^60 counts, float histograms, stale markers) covers the end-to-end path; `tests/histogram.rs` covers the conversion and evaluation layer |
-| **G5** | binary operators, subqueries, `@` evaluation and most functions are not evaluated | those queries fail with `Error::Unsupported`. Measured on the official corpus: 2268 of 2569 cases are refused (1451 of them for native histograms), and the 301 that run agree with Prometheus 295 times | documented in `docs/compatibility.md` §5, including the 5 divergences; parser still accepts more than the evaluator supports |
+| **G4** | ~~the test block writer emits float chunks only~~ **closed**: `tests/support/histogram.rs` writes integer histogram chunks (bit-level encoder written against the decoder), `tests/histogram_writer.rs` round-trips them, and float histograms still come from `tests/data/prom-block` | float-histogram chunks are still not writable (`ENC_FLOAT_HISTOGRAM`); nothing in the corpus needed them for *loading* | `docs/compatibility.md` §5.4 records what the data layer now supports and what it still refuses |
+| **G5** | binary operators, subqueries, `@` evaluation and most functions are not evaluated | those queries fail with `Error::Unsupported`. Measured on the official corpus: 2130 of 2569 cases are refused (histogram arithmetic and parser syntax dominate), and the 439 that run agree with Prometheus 433 times | documented in `docs/compatibility.md` §5, including the 5 divergences; parser still accepts more than the evaluator supports |
 | **G6** | no spill; aggregation is in-memory | high-cardinality aggregation is bounded by memory, not by disk | documented; the evaluator is a reference implementation |
 | **G7** | `absent`, `sort`, `label_replace` etc. are parsed but not evaluated | same as G5 | same as G5 |
 

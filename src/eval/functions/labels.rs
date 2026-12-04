@@ -88,9 +88,11 @@ fn label_join<'a, S: SeriesSource<'a>>(
     call: &FunctionCall,
     ts: i64,
 ) -> Result<Value> {
-    if call.args.len() < 4 {
+    // Three arguments is legal: joining nothing yields the empty string, which
+    // then deletes the destination label.
+    if call.args.len() < 3 {
         return Err(Error::InvalidQuery(format!(
-            "label_join() takes at least 4 arguments, got {}",
+            "label_join() takes at least 3 arguments, got {}",
             call.args.len()
         )));
     }

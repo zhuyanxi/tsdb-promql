@@ -12,8 +12,10 @@
 
 #![allow(dead_code)]
 
+pub mod bits;
 pub mod conformance;
 pub mod fixtures;
+pub mod histogram;
 pub mod query;
 
 use std::path::{Path, PathBuf};
@@ -58,12 +60,18 @@ impl Drop for TempDir {
 }
 
 /// One series to write.
+///
+/// A series holds either float samples or native histogram samples, never both:
+/// that is what the format allows, and mixing them in one chunk would produce a
+/// block the reader rightly rejects.
 #[derive(Debug, Clone)]
 pub struct SeriesSpec {
     /// Label pairs; sorted by the writer.
     pub labels: Vec<(String, String)>,
-    /// Samples in ascending timestamp order.
+    /// Float samples in ascending timestamp order.
     pub samples: Vec<(i64, f64)>,
+    /// Native histogram samples, used when `samples` is empty.
+    pub histograms: Vec<histogram::HistSpec>,
 }
 
 impl SeriesSpec {
@@ -77,6 +85,21 @@ impl SeriesSpec {
         Self {
             labels,
             samples: samples.to_vec(),
+            histograms: Vec::new(),
+        }
+    }
+
+    /// Builds a series whose samples are native histograms.
+    pub fn histograms(labels: &[(&str, &str)], histograms: &[histogram::HistSpec]) -> Self {
+        let mut labels: Vec<(String, String)> = labels
+            .iter()
+            .map(|(n, v)| (n.to_string(), v.to_string()))
+            .collect();
+        labels.sort();
+        Self {
+            labels,
+            samples: Vec::new(),
+            histograms: histograms.to_vec(),
         }
     }
 
@@ -244,6 +267,111 @@ impl BlockSpec {
     }
 }
 
+/// One chunk's worth of samples.
+enum SampleGroup {
+    Floats(Vec<(i64, f64)>),
+    Histograms(Vec<histogram::HistSpec>),
+}
+
+/// A chunk key: the encoding plus the histogram layout.
+type ChunkKey = (u8, i32, u64);
+
+fn chunk_key(sample: &SampleKindRef<'_>) -> ChunkKey {
+    match sample {
+        SampleKindRef::Float(_) => (0x01, 0, 0),
+        SampleKindRef::Histogram(histogram) => (
+            histogram::ENC_HISTOGRAM,
+            histogram.schema,
+            histogram.zero_threshold.to_bits(),
+        ),
+    }
+}
+
+/// A sample, borrowed, so both kinds can be walked in one pass.
+#[derive(Clone, Copy)]
+enum SampleKindRef<'a> {
+    Float((i64, f64)),
+    Histogram(&'a histogram::HistSpec),
+}
+
+/// Groups a series' samples into chunks in time order.
+///
+/// A chunk closes when the kind or layout changes, or when it is full. Anything
+/// else would produce chunks that overlap in time, which the format forbids.
+fn series_chunks(series: &SeriesSpec, per_chunk: usize) -> Vec<SampleGroup> {
+    let mut samples: Vec<SampleKindRef<'_>> = series
+        .samples
+        .iter()
+        .map(|(timestamp, value)| SampleKindRef::Float((*timestamp, *value)))
+        .chain(series.histograms.iter().map(SampleKindRef::Histogram))
+        .collect();
+    samples.sort_by_key(|sample| match sample {
+        SampleKindRef::Float((timestamp, _)) => *timestamp,
+        SampleKindRef::Histogram(histogram) => histogram.timestamp,
+    });
+
+    let per_chunk = per_chunk.max(1);
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < samples.len() {
+        let key = chunk_key(&samples[index]);
+        let mut end = index + 1;
+        while end < samples.len()
+            && end - index < per_chunk
+            && chunk_key(&samples[end]) == key
+        {
+            end += 1;
+        }
+        let slice = &samples[index..end];
+        out.push(match slice[0] {
+            SampleKindRef::Float(_) => SampleGroup::Floats(
+                slice
+                    .iter()
+                    .map(|sample| match sample {
+                        SampleKindRef::Float(item) => *item,
+                        SampleKindRef::Histogram(_) => unreachable!("key matches"),
+                    })
+                    .collect(),
+            ),
+            SampleKindRef::Histogram(_) => SampleGroup::Histograms(
+                slice
+                    .iter()
+                    .map(|sample| match sample {
+                        SampleKindRef::Histogram(item) => (*item).clone(),
+                        SampleKindRef::Float(_) => unreachable!("key matches"),
+                    })
+                    .collect(),
+            ),
+        });
+        index = end;
+    }
+    out
+}
+
+/// Appends one chunk record to the segment and records its reference.
+fn push_chunk(
+    segment: &mut Vec<u8>,
+    encoding: u8,
+    body: &[u8],
+    min_time: i64,
+    max_time: i64,
+    chunks: &mut Vec<(i64, i64, u64)>,
+) {
+    let offset = segment.len() as u32;
+    let mut len = Vec::new();
+    uvarint(&mut len, body.len() as u64);
+    segment.extend_from_slice(&len);
+    segment.push(encoding);
+    segment.extend_from_slice(body);
+    // The record CRC covers the encoding byte followed by the body; the length
+    // prefix counts the body only.
+    let mut covered = Vec::with_capacity(body.len() + 1);
+    covered.push(encoding);
+    covered.extend_from_slice(body);
+    segment.extend_from_slice(&crc32c::crc32c(&covered).to_be_bytes());
+    chunks.push((min_time, max_time, u64::from(offset) & 0xffff_ffff));
+}
+
 /// Writes a block under `root/<dir>` and returns its directory.
 pub fn write_block(root: &Path, spec: &BlockSpec) -> PathBuf {
     let dir = root.join(spec.dir_name.clone().unwrap_or_else(|| spec.ulid.clone()));
@@ -257,24 +385,33 @@ pub fn write_block(root: &Path, spec: &BlockSpec) -> PathBuf {
 
     let mut prepared: Vec<PreparedSeries> = Vec::new();
     for series in &spec.series {
-        let mut chunks = Vec::new();
-        for group in series.samples.chunks(spec.samples_per_chunk) {
-            let offset = segment.len() as u32;
-            let body = encode_xor(group);
-            let mut len = Vec::new();
-            uvarint(&mut len, body.len() as u64);
-            segment.extend_from_slice(&len);
-            segment.push(0x01); // ENC_XOR
-            segment.extend_from_slice(&body);
-            // The record CRC covers the encoding byte followed by the body; the
-            // length prefix counts the body only.
-            let mut covered = Vec::with_capacity(body.len() + 1);
-            covered.push(0x01);
-            covered.extend_from_slice(&body);
-            segment.extend_from_slice(&crc32c::crc32c(&covered).to_be_bytes());
-            let min_time = group.first().map(|(t, _)| *t).unwrap_or_default();
-            let max_time = group.last().map(|(t, _)| *t).unwrap_or_default();
-            chunks.push((min_time, max_time, (offset as u64) & 0xffff_ffff));
+        // A series can hold both float and histogram samples, and the chunks they
+        // land in must neither overlap nor run backwards: the reader checks that
+        // each chunk starts after the previous one ends. So the samples are
+        // walked in time order and a chunk is closed as soon as the kind, the
+        // histogram layout or the size changes.
+        let mut pending: Vec<(i64, i64, u8, Vec<u8>)> = Vec::new();
+        for group in series_chunks(series, spec.samples_per_chunk) {
+            let (min_time, max_time, encoding, body) = match group {
+                SampleGroup::Floats(items) => (
+                    items.first().map(|(t, _)| *t).unwrap_or_default(),
+                    items.last().map(|(t, _)| *t).unwrap_or_default(),
+                    0x01,
+                    encode_xor(&items),
+                ),
+                SampleGroup::Histograms(items) => (
+                    items.first().map(|item| item.timestamp).unwrap_or_default(),
+                    items.last().map(|item| item.timestamp).unwrap_or_default(),
+                    histogram::ENC_HISTOGRAM,
+                    histogram::encode_int_histogram(&items),
+                ),
+            };
+            pending.push((min_time, max_time, encoding, body));
+        }
+
+        let mut chunks = Vec::with_capacity(pending.len());
+        for (min_time, max_time, encoding, body) in pending {
+            push_chunk(&mut segment, encoding, &body, min_time, max_time, &mut chunks);
         }
         prepared.push(PreparedSeries {
             labels: series.labels.clone(),

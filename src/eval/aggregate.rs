@@ -47,12 +47,18 @@ pub(crate) fn evaluate<'a, S: SeriesSource<'a>>(
     match &aggregate.op {
         AggregateOp::Topk | AggregateOp::Bottomk => {
             let k = parameter(evaluator, aggregate, ts)?;
-            let k = k as usize;
+            if k.is_nan() {
+                return Err(Error::InvalidQuery(format!(
+                    "{:?} needs a numeric parameter, got NaN",
+                    aggregate.op
+                )));
+            }
+            let k = k.max(0.0) as usize;
             let largest = matches!(aggregate.op, AggregateOp::Topk);
             Ok(Value::Vector(select_top(samples, modifier, k, largest)))
         }
         AggregateOp::CountValues => {
-            let name = match aggregate.param.as_deref() {
+            let name = match aggregate.param.as_deref().map(unwrap_parens) {
                 Some(Expr::StringLiteral(literal)) => literal.value.clone(),
                 _ => {
                     return Err(Error::InvalidQuery(
@@ -72,6 +78,14 @@ pub(crate) fn evaluate<'a, S: SeriesSource<'a>>(
             combine(samples, modifier, move |values| reduce(op, values))
         }
     }
+}
+
+/// Strips `(...)` around an expression, which the corpus uses freely.
+fn unwrap_parens(mut expr: &Expr) -> &Expr {
+    while let Expr::ParenExpr(paren) = expr {
+        expr = &paren.expr;
+    }
+    expr
 }
 
 /// The numeric parameter of `topk`, `bottomk` or `quantile`.
@@ -242,7 +256,18 @@ pub(crate) fn quantile(values: &[f64], phi: f64) -> Result<f64> {
         return Ok(f64::INFINITY);
     }
     let mut sorted: Vec<f64> = values.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    // Go's `sort.Float64Slice` puts `NaN` before everything, and Prometheus
+    // interpolates over that order: with a NaN in the group, low quantiles land on
+    // it and high ones do not. Sorting NaN last (or arbitrarily) gives the same
+    // numbers with the opposite quantiles, which the corpus catches.
+    sorted.sort_by(|left, right| match (left.is_nan(), right.is_nan()) {
+        (true, true) => std::cmp::Ordering::Equal,
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        (false, false) => left
+            .partial_cmp(right)
+            .unwrap_or(std::cmp::Ordering::Equal),
+    });
     let rank = phi * (sorted.len() - 1) as f64;
     let lower = rank.floor() as usize;
     let upper = rank.ceil() as usize;
@@ -265,6 +290,11 @@ fn select_top(
     }
     let mut groups: HashMap<Labels, Vec<InstantSample>> = HashMap::new();
     for sample in samples {
+        // Histogram samples have no order on a float axis, so `topk` ignores them
+        // rather than inventing one.
+        if !matches!(sample.value, tsdb_blockset::SampleValue::Float(_)) {
+            continue;
+        }
         groups
             .entry(group_labels(&sample.labels, modifier))
             .or_default()

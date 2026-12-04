@@ -16,14 +16,18 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tsdb_blockset::BlockSet;
-use tsdb_promql::conformance::{parse_label_set, TestFile};
+use tsdb_promql::conformance::{parse_label_set, FixtureSample, TestFile};
 use tsdb_promql::Result;
 
 use super::fixtures::open;
+use super::histogram::HistSpec;
 use super::{write_block, BlockSpec, SeriesSpec, TempDir};
 
+/// Samples of one series, in file order, before timestamps are deduplicated.
+type RawSamples = Vec<(i64, FixtureSample)>;
+
 /// Series of one phase, merged by canonical label set.
-type MergedSeries = std::collections::BTreeMap<Vec<(String, String)>, Vec<(i64, f64)>>;
+type MergedSeries = std::collections::BTreeMap<Vec<(String, String)>, RawSamples>;
 
 /// One block set per phase, in file order.
 ///
@@ -49,7 +53,7 @@ pub fn block_sets_for(file: &TestFile) -> Result<Vec<(TempDir, Arc<BlockSet>)>> 
             merged
                 .entry(pairs)
                 .or_default()
-                .extend(series.samples.iter().copied());
+                .extend(series.samples.iter().cloned());
         }
 
         let mut min_time = i64::MAX;
@@ -60,23 +64,44 @@ pub fn block_sets_for(file: &TestFile) -> Result<Vec<(TempDir, Arc<BlockSet>)>> 
             // storage keeps the later sample for a duplicated timestamp, so the
             // last one wins here too (`dedup_by_key` would keep the first).
             samples.sort_by_key(|(timestamp, _)| *timestamp);
-            let mut deduped: Vec<(i64, f64)> = Vec::with_capacity(samples.len());
+            let mut deduped: RawSamples = Vec::with_capacity(samples.len());
             for (timestamp, value) in samples {
                 match deduped.last_mut() {
                     Some((last, last_value)) if *last == timestamp => *last_value = value,
                     _ => deduped.push((timestamp, value)),
                 }
             }
-            let samples = deduped;
+
             let rendered: Vec<(&str, &str)> = pairs
                 .iter()
                 .map(|(name, value)| (name.as_str(), value.as_str()))
                 .collect();
-            for (timestamp, _) in &samples {
-                min_time = min_time.min(*timestamp);
-                max_time = max_time.max(*timestamp);
+            let mut floats: Vec<(i64, f64)> = Vec::new();
+            let mut histograms: Vec<HistSpec> = Vec::new();
+            for (timestamp, sample) in deduped {
+                min_time = min_time.min(timestamp);
+                max_time = max_time.max(timestamp);
+                match sample {
+                    FixtureSample::Float(value) => floats.push((timestamp, value)),
+                    FixtureSample::Histogram(histogram) => histograms.push(HistSpec {
+                        timestamp,
+                        count: histogram.count,
+                        zero_count: histogram.zero_count,
+                        sum: histogram.sum,
+                        schema: histogram.schema,
+                        zero_threshold: histogram.zero_threshold,
+                        buckets: histogram.buckets,
+                        negative_buckets: histogram.negative_buckets,
+                        custom_values: histogram.custom_values,
+                        counter_reset_hint: histogram.counter_reset_hint,
+                    }),
+                }
             }
-            series_specs.push(SeriesSpec::new(&rendered, &samples));
+            let mut spec = SeriesSpec::new(&rendered, &floats);
+            // A series can hold both kinds (the format allows it: chunks carry
+            // their own encoding), which is what `0 0 {{...}}` in the corpus is.
+            spec.histograms = histograms;
+            series_specs.push(spec);
         }
 
         let mut spec = BlockSpec::new(
