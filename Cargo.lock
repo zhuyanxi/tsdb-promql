@@ -2354,6 +2354,7 @@ dependencies = [
  "futures",
  "libc",
  "promql-rs",
+ "regex",
  "serde",
  "serde_json",
  "thiserror",

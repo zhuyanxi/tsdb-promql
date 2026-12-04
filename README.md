@@ -27,8 +27,9 @@ PromQL AST ──► SeriesSource ──► BlockSet ──► SampleStream
   recognisable;
 * provides a DataFusion `ExecutionPlan` whose partitions never split a series;
 * evaluates a documented PromQL subset — instant selectors, range vectors,
-  `rate`/`increase`/`delta`/`irate`/`idelta`/`resets`, and twelve aggregations —
-  and **refuses everything else with a named error**;
+  aggregations, the counter family, `*_over_time`, element-wise math,
+  `label_replace`/`label_join`, `absent`/`scalar`/`vector`/`sort` — and
+  **refuses everything else with a named error**;
 * runs Prometheus `.test` files and emits a machine-readable conformance report.
 
 ## What it does not do

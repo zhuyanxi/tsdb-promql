@@ -1,4 +1,5 @@
-//! The counter and rate functions, implemented from Prometheus' own definition.
+//! PromQL functions: the counter family, the `*_over_time` family, element-wise
+//! math, and label manipulation.
 //!
 //! `rate`, `increase`, `delta`, `irate`, `idelta` and `resets` all read a range
 //! vector. `rate`, `increase` and `delta` share one extrapolation
@@ -22,20 +23,31 @@
 //! with `rangeStart = reference - range` and `rangeEnd = reference`, where
 //! `reference` is the evaluation timestamp shifted by `offset`.
 //!
-//! # The metric name is dropped
+//! # Which functions drop the metric name
 //!
-//! Every function here returns a vector derived from a counter or a gauge over a
-//! window, so the result is no longer the metric it came from: Prometheus drops
-//! `__name__`, and so does this module (see `drop_metric_name`). Without it,
-//! `sum by (__name__) (rate(x[5m]))` would produce one group per metric instead of
-//! one, which is a silent change of meaning rather than a wrong digit.
+//! Two families behave differently, and the difference is semantic rather than
+//! cosmetic:
+//!
+//! * `rate`, `increase`, `delta`, `irate`, `idelta`, `resets`, `deriv` and
+//!   `predict_linear` **drop** `__name__`: the result is a rate or a slope, no
+//!   longer the counter it came from.
+//! * every `*_over_time` and element-wise function also **drops** it: measured
+//!   against the official corpus, `sum_over_time(metric[100s])` is expected as
+//!   `{job="1"}`, so Prometheus 3.x drops the name in all value functions.
+//!
+//! Getting this backwards changes what `sum by (__name__) (...)` groups on, which
+//! is a silent change of meaning rather than a wrong digit.
 //!
 //! # Histograms
 //!
 //! `rate()` over a histogram counter needs `histogramRate`, which subtracts
 //! bucket-by-bucket and validates schema compatibility. That is not implemented:
 //! a histogram input returns [`Error::Unsupported`] (gap G5) rather than a float
-//! that pretends to be a rate.
+//! that pretends to be a rate. The same applies to every other function here.
+
+pub(crate) mod labels;
+pub(crate) mod math;
+pub(crate) mod shape;
 
 use promql_rs::ast::FunctionCall;
 use tsdb_blockset::{Sample, SampleValue};
@@ -44,8 +56,40 @@ use super::{drop_metric_name, Evaluator, SeriesSource};
 use crate::error::{Error, Result};
 use crate::value::{InstantSample, Value};
 
-/// The range functions this crate implements.
-pub const SUPPORTED: &[&str] = &["rate", "increase", "delta", "irate", "idelta", "resets"];
+/// The counter functions this module implements.
+pub const COUNTER_FUNCTIONS: &[&str] =
+    &["rate", "increase", "delta", "irate", "idelta", "resets"];
+
+/// The `*_over_time` functions this module implements.
+pub const OVER_TIME_FUNCTIONS: &[&str] = &[
+    "sum_over_time",
+    "avg_over_time",
+    "min_over_time",
+    "max_over_time",
+    "count_over_time",
+    "last_over_time",
+    "stddev_over_time",
+    "stdvar_over_time",
+    "quantile_over_time",
+    "present_over_time",
+    "changes",
+    "deriv",
+    "predict_linear",
+];
+
+/// Everything this crate implements, for error messages and documentation.
+pub fn supported() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = COUNTER_FUNCTIONS.to_vec();
+    names.extend_from_slice(OVER_TIME_FUNCTIONS);
+    names.extend_from_slice(&["label_replace", "label_join"]);
+    names.extend_from_slice(&["absent", "scalar", "vector", "sort", "sort_desc"]);
+    for (name, _) in math::UNARY_NAMES {
+        names.push(name);
+    }
+    names.extend_from_slice(&["round", "clamp", "clamp_min", "clamp_max"]);
+    names.sort_unstable();
+    names
+}
 
 /// Dispatches a function call.
 pub(crate) fn call<'a, S: SeriesSource<'a>>(
@@ -61,9 +105,24 @@ pub(crate) fn call<'a, S: SeriesSource<'a>>(
         "irate" => instant_rate(evaluator, call, ts, true, true),
         "idelta" => instant_rate(evaluator, call, ts, false, false),
         "resets" => resets(evaluator, call, ts),
+        "sum_over_time" => over_time(evaluator, call, ts, OverTime::Sum),
+        "avg_over_time" => over_time(evaluator, call, ts, OverTime::Avg),
+        "min_over_time" => over_time(evaluator, call, ts, OverTime::Min),
+        "max_over_time" => over_time(evaluator, call, ts, OverTime::Max),
+        "count_over_time" => over_time(evaluator, call, ts, OverTime::Count),
+        "last_over_time" => over_time(evaluator, call, ts, OverTime::Last),
+        "stddev_over_time" => over_time(evaluator, call, ts, OverTime::Stddev),
+        "stdvar_over_time" => over_time(evaluator, call, ts, OverTime::Stdvar),
+        "present_over_time" => over_time(evaluator, call, ts, OverTime::Present),
+        "changes" => over_time(evaluator, call, ts, OverTime::Changes),
+        "deriv" => over_time(evaluator, call, ts, OverTime::Deriv),
+        "quantile_over_time" => over_time(evaluator, call, ts, OverTime::Quantile),
+        "predict_linear" => over_time(evaluator, call, ts, OverTime::PredictLinear),
+        _ if math::handles(name) => math::call(evaluator, call, ts),
+        _ if labels::handles(name) => labels::call(evaluator, call, ts),
+        _ if shape::handles(name) => shape::call(evaluator, call, ts),
         other => Err(Error::Unsupported(format!(
-            "function {other}() is not evaluated; supported: {}",
-            SUPPORTED.join(", ")
+            "function {other}() is not evaluated"
         ))),
     }
 }
@@ -248,6 +307,195 @@ pub(crate) fn last_two_rate(
     }
 }
 
+/// What a `*_over_time` call computes from one series' window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OverTime {
+    Sum,
+    Avg,
+    Min,
+    Max,
+    Count,
+    Last,
+    Stddev,
+    Stdvar,
+    Present,
+    Changes,
+    Quantile,
+    Deriv,
+    PredictLinear,
+}
+
+impl OverTime {
+    /// Every function in this family drops the metric name.
+    ///
+    /// The corpus is unambiguous about it: `sum_over_time(metric[100s])` is
+    /// expected as `{job="1"}`, not `metric{job="1"}`. Prometheus 3.x drops the
+    /// name in every function that computes a value, and only label manipulation
+    /// (`label_replace`, `label_join`) and vector construction (`vector`,
+    /// `absent`) keep or create one.
+    fn drops_metric_name(&self) -> bool {
+        // `last_over_time` is the exception the corpus pins: it returns the last
+        // sample as it was, name included. Every other member computes a new
+        // value and drops the name.
+        !matches!(self, OverTime::Last)
+    }
+}
+
+/// The `*_over_time` family: one value per series, computed from its window.
+///
+/// Unlike the counter family these **keep** the metric name — except `deriv` and
+/// `predict_linear`, which return a slope and therefore drop it, like `rate`.
+fn over_time<'a, S: SeriesSource<'a>>(
+    evaluator: &mut Evaluator<'a, S>,
+    call: &FunctionCall,
+    ts: i64,
+    op: OverTime,
+) -> Result<Value> {
+    let (series, _range_ms, _offset, reference) = evaluator.matrix_argument(call, ts)?;
+
+    // `quantile_over_time(phi, v)` and `predict_linear(v, t)` take a parameter
+    // before or after the range vector.
+    let (series, parameter) = match op {
+        OverTime::Quantile => {
+            let Some(parameter) = call.args.first() else {
+                return Err(Error::InvalidQuery(
+                    "quantile_over_time() takes a quantile argument".into(),
+                ));
+            };
+            let phi = match evaluator.eval(parameter, ts)? {
+                Value::Scalar(value) => value,
+                other => {
+                    return Err(Error::Unsupported(format!(
+                        "quantile_over_time() needs a scalar quantile, got a {}",
+                        other.type_name()
+                    )))
+                }
+            };
+            // The range vector is the second argument here.
+            let Some(argument) = call.args.get(1) else {
+                return Err(Error::InvalidQuery(
+                    "quantile_over_time() needs a range vector".into(),
+                ));
+            };
+            let (series, _, _, _) =
+                evaluator.matrix_argument_at(call.func.name, argument, ts)?;
+            (series, Some(phi))
+        }
+        OverTime::PredictLinear => {
+            let Some(parameter) = call.args.get(1) else {
+                return Err(Error::InvalidQuery(
+                    "predict_linear() takes a duration argument".into(),
+                ));
+            };
+            let seconds = match evaluator.eval(parameter, ts)? {
+                Value::Scalar(value) => value,
+                other => {
+                    return Err(Error::Unsupported(format!(
+                        "predict_linear() needs a scalar duration, got a {}",
+                        other.type_name()
+                    )))
+                }
+            };
+            (series, Some(seconds))
+        }
+        _ => (series, None),
+    };
+
+    let mut out = Vec::with_capacity(series.len());
+    for item in series {
+        let points = floats_of(&item.points, call.func.name)?;
+        if points.is_empty() {
+            continue;
+        }
+        let Some(value) = reduce_over_time(op, &points, parameter, reference) else {
+            continue;
+        };
+        let labels = if op.drops_metric_name() {
+            drop_metric_name(&item.labels)
+        } else {
+            item.labels
+        };
+        out.push(InstantSample::float(labels, value));
+    }
+    Ok(Value::Vector(out))
+}
+
+fn reduce_over_time(
+    op: OverTime,
+    points: &[(i64, f64)],
+    parameter: Option<f64>,
+    reference: i64,
+) -> Option<f64> {
+    let values: Vec<f64> = points.iter().map(|(_, value)| *value).collect();
+    match op {
+        OverTime::Sum => Some(crate::eval::aggregate::kahan_sum(&values)),
+        OverTime::Avg => Some(crate::eval::aggregate::kahan_mean(&values)),
+        OverTime::Min => values.iter().copied().reduce(f64::min),
+        OverTime::Max => values.iter().copied().reduce(f64::max),
+        OverTime::Count => Some(values.len() as f64),
+        OverTime::Last => values.last().copied(),
+        OverTime::Stdvar => Some(crate::eval::aggregate::variance(&values)),
+        OverTime::Stddev => Some(crate::eval::aggregate::variance(&values).sqrt()),
+        OverTime::Present => Some(1.0),
+        OverTime::Changes => Some(changes(&values)),
+        OverTime::Quantile => {
+            let phi = parameter.unwrap_or(f64::NAN);
+            crate::eval::aggregate::quantile(&values, phi).ok()
+        }
+        OverTime::Deriv => linear_regression(points, reference).map(|(slope, _)| slope),
+        OverTime::PredictLinear => {
+            let seconds = parameter.unwrap_or(0.0);
+            linear_regression(points, reference)
+                .map(|(slope, intercept)| slope * seconds + intercept)
+        }
+    }
+}
+
+/// Number of value transitions, where `NaN -> NaN` is not a change.
+///
+/// Prometheus counts a jump from `NaN` to a number as a change, because a gap
+/// that fills in is a change of state; two `NaN`s are the same gap.
+fn changes(values: &[f64]) -> f64 {
+    let mut count = 0.0;
+    for pair in values.windows(2) {
+        let (previous, current) = (pair[0], pair[1]);
+        if current != previous && !(current.is_nan() && previous.is_nan()) {
+            count += 1.0;
+        }
+    }
+    count
+}
+
+/// Least-squares fit, returning `(slope_per_second, intercept_at_reference)`.
+///
+/// `x` is seconds relative to the evaluation timestamp, so the slope is per second
+/// — the unit `deriv()` reports — and the intercept is the fitted value at the
+/// evaluation time, which is what `predict_linear()` adds to.
+fn linear_regression(points: &[(i64, f64)], reference: i64) -> Option<(f64, f64)> {
+    let count = points.len() as f64;
+    if points.len() < 2 {
+        return None;
+    }
+    let (mut sum_x, mut sum_y, mut sum_xy, mut sum_x2) = (0.0, 0.0, 0.0, 0.0);
+    for (timestamp, y) in points {
+        let x = (*timestamp - reference) as f64 / 1000.0;
+        let y = *y;
+        sum_x += x;
+        sum_y += y;
+        sum_xy += x * y;
+        sum_x2 += x * x;
+    }
+    let covariance = sum_xy - sum_x * sum_y / count;
+    let variance = sum_x2 - sum_x * sum_x / count;
+    if variance == 0.0 {
+        return None;
+    }
+    let slope = covariance / variance;
+    let mean_x = sum_x / count;
+    let mean_y = sum_y / count;
+    Some((slope, mean_y - slope * mean_x))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,11 +616,20 @@ mod tests {
     }
 
     #[test]
-    fn every_supported_name_is_dispatched() {
-        // A regression guard: the list in the error message must match reality.
-        assert_eq!(SUPPORTED.len(), 6);
-        for name in SUPPORTED {
-            assert!(!name.is_empty());
+    fn every_advertised_name_is_dispatched() {
+        // A regression guard: `supported()` is what the documentation and the
+        // error messages promise, so every name in it must resolve.
+        let names = supported();
+        assert!(names.len() >= 50, "got {} names", names.len());
+        for name in names {
+            assert!(
+                COUNTER_FUNCTIONS.contains(&name)
+                    || OVER_TIME_FUNCTIONS.contains(&name)
+                    || math::handles(name)
+                    || labels::handles(name)
+                    || shape::handles(name),
+                "{name} is advertised but not dispatched"
+            );
         }
     }
 

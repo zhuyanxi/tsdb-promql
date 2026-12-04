@@ -117,9 +117,9 @@ fn every_reported_case_has_a_verdict_for_a_reason() {
         .filter(|case| case.status == tsdb_promql::conformance::Status::Skipped)
         .map(|case| case.case.as_str())
         .collect();
-    // Six unsupported constructs plus one case that must fail.
+    // Five unsupported constructs plus one case that must fail.
     assert!(
-        skipped.len() >= 6,
+        skipped.len() >= 5,
         "the file exists to keep the gaps visible, got {skipped:?}"
     );
     for case in &report.cases {
@@ -175,6 +175,7 @@ fn each_feature_area_is_covered_by_at_least_one_passing_case() {
         ("reset.test", 4),
         ("aggregation.test", 12),
         ("stale.test", 5),
+        ("functions.test", 25),
         ("unsupported.test", 1),
     ] {
         let (passed, total) = by_file

@@ -885,7 +885,7 @@ fn split_label_pairs(text: &str) -> Vec<String> {
 
 fn unescape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
-    let mut characters = value.chars();
+    let mut characters = value.chars().peekable();
     while let Some(character) = characters.next() {
         if character != '\\' {
             out.push(character);
@@ -894,6 +894,19 @@ fn unescape(value: &str) -> String {
         match characters.next() {
             Some('n') => out.push('\n'),
             Some('t') => out.push('\t'),
+            Some('x') => {
+                // Go's `\xNN`: two hex digits become one byte. Keeping it (as the
+                // Latin-1 character) is what lets a validator reject it later,
+                // instead of silently turning it into the text "xNN".
+                let digits: String = characters.by_ref().take(2).collect();
+                match u8::from_str_radix(&digits, 16) {
+                    Ok(byte) => out.push(char::from(byte)),
+                    Err(_) => {
+                        out.push('x');
+                        out.push_str(&digits);
+                    }
+                }
+            }
             Some(other) => out.push(other),
             None => out.push('\\'),
         }

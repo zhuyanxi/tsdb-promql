@@ -203,13 +203,16 @@ pub fn execute<'a, S: SeriesSource<'a>>(query: &Query, source: &'a S) -> Result<
 
     if query.is_instant() {
         let value = evaluator.eval(&expr, query.start_ms)?;
+        ensure_unique(&value)?;
         return Ok(value.into());
     }
 
     // Range query: one vector per step, stitched into a matrix.
     let mut series: HashMap<Labels, Vec<Sample>> = HashMap::new();
     for ts in query.timestamps() {
-        match evaluator.eval(&expr, ts)? {
+        let value = evaluator.eval(&expr, ts)?;
+        ensure_unique(&value)?;
+        match value {
             Value::Scalar(value) => {
                 series
                     .entry(Labels::empty())
@@ -243,6 +246,43 @@ pub fn execute<'a, S: SeriesSource<'a>>(query: &Query, source: &'a S) -> Result<
         .collect();
     out.sort_by(|a, b| a.labels.cmp(&b.labels));
     Ok(QueryResult::Matrix(out))
+}
+
+/// Rejects a vector that holds two samples with the same label set.
+///
+/// Prometheus makes this an error rather than picking one: two samples with equal
+/// labels are two different series collapsed into one, which silently loses data.
+/// The corpus relies on it — `label_replace` that rewrites two series into the
+/// same label set is expected to fail, and so is `sum by (__name__)` over samples
+/// whose name was dropped.
+fn ensure_unique(value: &Value) -> Result<()> {
+    match value {
+        Value::Vector(samples) if samples.len() > 1 => {
+            let mut seen = std::collections::HashSet::with_capacity(samples.len());
+            for sample in samples {
+                if !seen.insert(sample.labels.to_string()) {
+                    return Err(Error::InvalidQuery(format!(
+                        "vector cannot contain metrics with the same labels: {}",
+                        sample.labels
+                    )));
+                }
+            }
+            Ok(())
+        }
+        Value::Matrix(series) if series.len() > 1 => {
+            let mut seen = std::collections::HashSet::with_capacity(series.len());
+            for item in series {
+                if !seen.insert(item.labels.to_string()) {
+                    return Err(Error::InvalidQuery(format!(
+                        "matrix cannot contain series with the same labels: {}",
+                        item.labels
+                    )));
+                }
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Parses a query without evaluating it, for validation and explain output.

@@ -1,0 +1,140 @@
+# The function families: *_over_time, element-wise math, label manipulation and
+# the shape functions.
+#
+# `gauge` counts up by one per minute (0..10), `counter` by ten (100..200), and
+# `frac` carries values that need rounding.
+
+load 1m
+  gauge{job="api"} 0+1x10
+  counter{job="api"} 100+10x10
+  frac{job="api"} 1.4 2.5 -1.5 0.5
+
+# Window (5m, 10m] holds 6, 7, 8, 9, 10.
+eval instant at 10m
+  sum_over_time(gauge[5m])
+    {job="api"} 40
+
+eval instant at 10m
+  avg_over_time(gauge[5m])
+    {job="api"} 8
+
+eval instant at 10m
+  min_over_time(gauge[5m])
+    {job="api"} 6
+
+eval instant at 10m
+  max_over_time(gauge[5m])
+    {job="api"} 10
+
+eval instant at 10m
+  count_over_time(gauge[5m])
+    {job="api"} 5
+
+eval instant at 10m
+  quantile_over_time(0.5, gauge[5m])
+    {job="api"} 8
+
+# mean 8, deviations -2..2, population variance 2.
+eval instant at 10m
+  stdvar_over_time(gauge[5m])
+    {job="api"} 2
+
+eval instant at 10m
+  stddev_over_time(gauge[5m])
+    {job="api"} 1.4142135623730951
+
+# Five strictly increasing values: four changes.
+eval instant at 10m
+  changes(gauge[5m])
+    {job="api"} 4
+
+eval instant at 10m
+  present_over_time(gauge[5m])
+    {job="api"} 1
+
+# One unit per minute is 1/60 per second.
+eval instant at 10m
+  deriv(gauge[5m])
+    {job="api"} 0.016666666666666666
+
+# The line reaches 11 sixty seconds after 10m.
+eval instant at 10m
+  predict_linear(gauge[5m], 60)
+    {job="api"} 11
+
+# `last_over_time` is the one function that keeps the metric name.
+eval instant at 3m
+  last_over_time(frac[4m])
+    frac{job="api"} 0.5
+
+# Element-wise functions drop the name and keep the labels.
+eval instant at 3m
+  abs(frac)
+    {job="api"} 0.5
+
+eval instant at 3m
+  ceil(frac)
+    {job="api"} 1
+
+eval instant at 3m
+  floor(frac)
+    {job="api"} 0
+
+eval instant at 3m
+  round(frac)
+    {job="api"} 1
+
+eval instant at 3m
+  sgn(frac)
+    {job="api"} 1
+
+eval instant at 3m
+  clamp(frac, 0.2, 0.4)
+    {job="api"} 0.4
+
+eval instant at 3m
+  clamp_min(frac, 0.9)
+    {job="api"} 0.9
+
+eval instant at 3m
+  clamp_max(frac, 0.1)
+    {job="api"} 0.1
+
+# label_replace anchors its regex and keeps the metric name.
+eval instant at 3m
+  label_replace(frac, "dst", "x-$1", "job", "(.*)")
+    frac{dst="x-api",job="api"} 0.5
+
+# The regex is anchored, so "a" does not match "api": the series passes through
+# unchanged, without a `dst` label at all.
+eval instant at 3m
+  label_replace(frac, "dst", "x-$1", "job", "a")
+    frac{job="api"} 0.5
+
+eval instant at 3m
+  label_join(frac, "dst", "-", "__name__", "job")
+    frac{dst="frac-api",job="api"} 0.5
+
+# absent() names what is missing, and stays empty when something matched.
+eval instant at 3m
+  absent(nothing{job="api"})
+    {job="api"} 1
+
+eval instant at 3m
+  absent(frac)
+  expect no results
+
+# vector() and sort().
+eval instant at 10m
+  vector(1)
+    {} 1
+
+eval instant at 10m
+  sort({__name__=~"gauge|counter"})
+    gauge{job="api"} 10
+    counter{job="api"} 200
+
+eval instant at 10m
+  sort_desc({__name__=~"gauge|counter"})
+    counter{job="api"} 200
+    gauge{job="api"} 10

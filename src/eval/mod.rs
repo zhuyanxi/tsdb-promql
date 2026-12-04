@@ -308,7 +308,7 @@ impl<'a, S: SeriesSource<'a>> Evaluator<'a, S> {
         functions::call(self, call, ts)
     }
 
-    /// Evaluates the matrix argument of a range function.
+    /// Evaluates the first matrix argument of a range function.
     pub(crate) fn matrix_argument(
         &mut self,
         call: &FunctionCall,
@@ -320,6 +320,19 @@ impl<'a, S: SeriesSource<'a>> Evaluator<'a, S> {
                 call.func.name
             )));
         };
+        self.matrix_argument_at(call.func.name, argument, ts)
+    }
+
+    /// Evaluates one specific argument as a range vector.
+    ///
+    /// Needed by functions whose range vector is not the first argument, such as
+    /// `quantile_over_time(phi, v)`.
+    pub(crate) fn matrix_argument_at(
+        &mut self,
+        function: &str,
+        argument: &Expr,
+        ts: i64,
+    ) -> Result<(Vec<RangeSeries>, i64, i64, i64)> {
         match argument {
             Expr::MatrixSelector(selector) => {
                 let inner = match selector.vector_selector.as_ref() {
@@ -339,7 +352,7 @@ impl<'a, S: SeriesSource<'a>> Evaluator<'a, S> {
             }
             other => Err(Error::Unsupported(format!(
                 "{}() over {} is not evaluated; only a range selector is supported",
-                call.func.name,
+                function,
                 type_of(other)
             ))),
         }
@@ -400,13 +413,16 @@ pub(crate) fn type_of(expr: &Expr) -> &'static str {
 /// like one metric with two values, and it is what `sum without (...)` and
 /// `sum by (__name__)` then group on.
 pub(crate) fn drop_metric_name(labels: &Labels) -> Labels {
-    if labels.metric_name().is_none() {
+    // Prometheus' `__`-prefixed labels are pseudo-labels: `__name__`, `__type__`,
+    // `__unit__`. Dropping the name drops all of them together, which the corpus
+    // pins: `+metric` keeps `__type__`, `-metric` does not.
+    if !labels.iter().any(|(name, _)| name.starts_with("__")) {
         return labels.clone();
     }
     Labels::from_pairs(
         labels
             .iter()
-            .filter(|(name, _)| *name != "__name__")
+            .filter(|(name, _)| !name.starts_with("__"))
             .map(|(name, value)| (name.to_string(), value.to_string())),
     )
     .unwrap_or_else(|_| labels.clone())

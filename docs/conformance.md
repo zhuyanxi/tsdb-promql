@@ -6,7 +6,7 @@ Do not edit by hand: the numbers come from the `.test` files under
 
 | Passed | Failed | Skipped | Total |
 |---:|---:|---:|---:|
-| 44 | 0 | 6 | 50 |
+| 71 | 0 | 7 | 78 |
 
 ## `aggregation.test`
 
@@ -27,6 +27,40 @@ Do not edit by hand: the numbers come from the `.test` files under
 | `line 64: quantile(0.5, m)` | passed |  |
 | `line 68: count_values("v", m)` | passed |  |
 | `line 76: sum(m)` | passed |  |
+
+## `functions.test`
+
+| Case | Status | Reason |
+|---|---|---|
+| `line 13: sum_over_time(gauge[5m])` | passed |  |
+| `line 17: avg_over_time(gauge[5m])` | passed |  |
+| `line 21: min_over_time(gauge[5m])` | passed |  |
+| `line 25: max_over_time(gauge[5m])` | passed |  |
+| `line 29: count_over_time(gauge[5m])` | passed |  |
+| `line 33: quantile_over_time(0.5, gauge[5m])` | skipped | unsupported PromQL feature: quantile_over_time() over a number is not evaluated; only a range selector is supported |
+| `line 38: stdvar_over_time(gauge[5m])` | passed |  |
+| `line 42: stddev_over_time(gauge[5m])` | passed |  |
+| `line 47: changes(gauge[5m])` | passed |  |
+| `line 51: present_over_time(gauge[5m])` | skipped | promql-rs cannot parse: promql-rs panicked while parsing this expression: called `Result::unwrap()` on an `Err` value: "unknown function name" |
+| `line 56: deriv(gauge[5m])` | passed |  |
+| `line 61: predict_linear(gauge[5m], 60)` | passed |  |
+| `line 66: last_over_time(frac[4m])` | passed |  |
+| `line 71: abs(frac)` | passed |  |
+| `line 75: ceil(frac)` | passed |  |
+| `line 79: floor(frac)` | passed |  |
+| `line 83: round(frac)` | passed |  |
+| `line 87: sgn(frac)` | passed |  |
+| `line 91: clamp(frac, 0.2, 0.4)` | passed |  |
+| `line 95: clamp_min(frac, 0.9)` | passed |  |
+| `line 99: clamp_max(frac, 0.1)` | passed |  |
+| `line 104: label_replace(frac, "dst", "x-$1", "job", "(.*)")` | passed |  |
+| `line 110: label_replace(frac, "dst", "x-$1", "job", "a")` | passed |  |
+| `line 114: label_join(frac, "dst", "-", "__name__", "job")` | passed |  |
+| `line 119: absent(nothing{job="api"})` | passed |  |
+| `line 123: absent(frac)` | passed |  |
+| `line 128: vector(1)` | passed |  |
+| `line 132: sort({__name__=~"gauge\|counter"})` | passed |  |
+| `line 137: sort_desc({__name__=~"gauge\|counter"})` | passed |  |
 
 ## `rate.test`
 
@@ -80,11 +114,10 @@ Do not edit by hand: the numbers come from the `.test` files under
 
 | Case | Status | Reason |
 |---|---|---|
-| `line 7: avg_over_time(x[5m])` | skipped | unsupported PromQL feature: function avg_over_time() is not evaluated; supported: rate, increase, delta, irate, idelta, resets |
-| `line 10: x + 1` | skipped | unsupported PromQL feature: binary operator Add between a vector selector and a number is not evaluated |
-| `line 13: sum(rate(x[5m])) / 2` | skipped | unsupported PromQL feature: binary operator Div between an aggregation and a number is not evaluated |
-| `line 16: absent(x)` | skipped | unsupported PromQL feature: function absent() is not evaluated; supported: rate, increase, delta, irate, idelta, resets |
-| `line 19: x[5m:1m]` | skipped | unsupported PromQL feature: subquery expressions are not evaluated |
-| `line 22: histogram_quantile(0.9, x)` | skipped | unsupported PromQL feature: function histogram_quantile() is not evaluated; supported: rate, increase, delta, irate, idelta, resets |
-| `line 26: {job=""}` | passed | rejected as expected: invalid query: vector selector must contain at least one non-empty matcher |
+| `line 7: x + 1` | skipped | unsupported PromQL feature: binary operator Add between a vector selector and a number is not evaluated |
+| `line 10: sum(rate(x[5m])) / 2` | skipped | unsupported PromQL feature: binary operator Div between an aggregation and a number is not evaluated |
+| `line 13: x[5m:1m]` | skipped | unsupported PromQL feature: subquery expressions are not evaluated |
+| `line 16: histogram_quantile(0.9, x)` | skipped | unsupported PromQL feature: function histogram_quantile() is not evaluated |
+| `line 21: time()` | skipped | promql-rs cannot parse: promql-rs panicked while parsing this expression: called `Option::unwrap()` on a `None` value |
+| `line 25: {job=""}` | passed | rejected as expected: invalid query: vector selector must contain at least one non-empty matcher |
 

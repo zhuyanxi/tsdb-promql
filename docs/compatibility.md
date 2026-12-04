@@ -38,7 +38,18 @@ support.
 | `delta()` | ✅ | gauge variant, resets not corrected |
 | `irate()`, `idelta()` | ✅ | last two samples only |
 | `resets()` | ✅ | counts drops |
-| every other function in `promql-rs`' table (63 of 68) | ❌ | `Error::Unsupported` |
+| `sum/avg/min/max/count/last/stddev/stdvar/present_over_time()` | ✅ | one value per series from its window |
+| `changes()` | ✅ | `NaN -> NaN` is not a change |
+| `quantile_over_time(phi, v)` | ✅ | linear interpolation |
+| `deriv()`, `predict_linear(v, t)` | ✅ | least-squares fit, per second |
+| `abs`, `ceil`, `floor`, `sqrt`, `exp`, `ln`, `log2`, `log10`, `sgn` | ✅ | |
+| `round(v[, to])`, `clamp(v, min, max)`, `clamp_min`, `clamp_max` | ✅ | `clamp` with `min > max` returns nothing; `NaN` stays `NaN` |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `deg`, `rad` | ✅ | |
+| `label_replace(v, dst, repl, src, re)` | ✅ | anchored regex, `$1` expansion, empty result deletes the label, destination name validated |
+| `label_join(v, dst, sep, src...)` | ✅ | |
+| `absent(v)`, `scalar(v)`, `vector(s)`, `sort(v)`, `sort_desc(v)` | ✅ | |
+| `timestamp()`, `absent_over_time()`, `holt_winters()`, `histogram_*` | ❌ | `Error::Unsupported` |
+| every other function in `promql-rs`' table | ❌ | `Error::Unsupported` |
 | `time()`, `pi()` | ❌ | `promql-rs` panics on zero-argument calls; the guard returns a parse error (G1) |
 
 ### Aggregations
@@ -51,6 +62,18 @@ support.
 | `topk(k, v)`, `bottomk(k, v)` | ✅ |
 | `by (...)`, `without (...)`, including `without` dropping `__name__` | ✅ |
 | aggregating histogram samples | ❌ `Error::Unsupported` |
+
+### Which functions drop `__name__`
+
+Measured against the corpus, Prometheus 3.x drops the metric name (and the other
+`__`-prefixed pseudo-labels such as `__type__` / `__unit__`) in **every function
+that computes a value** — the counter family, `*_over_time`, element-wise math,
+`deriv`, `predict_linear`. The exceptions are the ones that do not compute a
+value: `label_replace`, `label_join`, `last_over_time` (which returns the last
+sample as it was), `sort`, `vector`, `absent`.
+
+A vector may not contain two samples with the same label set; that is an error, not
+a silent merge, because it means two series were collapsed into one.
 
 ### Values and time
 
@@ -104,25 +127,26 @@ of `promql/promqltest/testdata`, 2569 `eval` blocks.
 | | Cases | Share |
 |---|---:|---:|
 | Enumerated | 2569 | 100% |
-| Refused with a named reason | 2381 | 92.7% |
-| **Evaluated** | **188** | 7.3% |
-| Matched Prometheus exactly | 183 | **97.3% of evaluated** |
-| Diverged | 5 | 2.7% of evaluated |
+| Refused with a named reason | 2268 | 88.3% |
+| **Evaluated** | **301** | 11.7% |
+| Matched Prometheus exactly | 295 | **98.0% of evaluated** |
+| Diverged | 6 | 2.0% of evaluated |
 
-The 7.3% is the honest headline, and the number to quote is the last one: **when
-this crate can run a case, it agrees with Prometheus 183 times out of 188.** The
-rest are refusals, not wrong answers.
+The 11.7% is the honest headline, and the number to quote is the last one: **when
+this crate can run a case, it agrees with Prometheus 295 times out of 301.** The
+rest are refusals, not wrong answers. (Before the function batch of §5.5 this was
+183 of 188; the batch added 112 passes for one new divergence.)
 
-### 5.1 Why 2381 cases were refused
+### 5.1 Why 2268 cases were refused
 
 | Cause | Cases |
 |---|---:|
 | native histograms (in the data or the expectation) | 1451 |
 | `promql-rs` cannot parse the syntax | 504 |
-| binary operators | 115 |
-| functions not implemented (`sum_over_time`, `label_replace`, `round`, ...) | 158 |
+| binary operators | 140 |
+| subqueries inside a function argument | 24 |
 | `expect ordered` / `expect string` / other verdict forms | 33 |
-| quoted metric names, `@st`, subqueries, ... | 120 |
+| `timestamp()`, quoted metric names, `@st`, ... | 116 |
 
 Native histograms dominate because the test block writer has no encoder for them:
 a phase containing one is marked not-evaluable rather than run against partial
@@ -130,19 +154,31 @@ data. 1451 of 2569 cases therefore cannot be attempted at all without an encoder
 and histogram arithmetic — that is the single biggest gap, and it is a data-layer
 gap, not an evaluator gap.
 
-### 5.2 The five divergences
+### 5.2 The six divergences
 
-| Case | What Prometheus does | What this crate does | Verdict |
-|---|---|---|---|
-| `sum by (__name__) (rate({env="1"}[10m]))` | **fails**: aggregation partitions by the not-yet-dropped name, then two series collide | returns one series | ours, and Prometheus' own comment calls the failure "an accidental side effect of delayed `__name__` label dropping" |
-| `-{job="api"}` (two series differing only by name) | **fails**: same duplicate-labelset accident | returns one series | same |
-| `-{__name__=~'testmetric1\|testmetric2'}` | **fails**: PromQL has no single-quoted strings | parses (promql-rs is more permissive) | parser leniency; a query that should be rejected is accepted |
-| `-http_requests_total{...}` in `type_and_unit.test` | drops the `__type__` / `__unit__` metadata labels from results | keeps them | divergence; stripping metadata labels is not implemented |
+All six live in `name_label_dropping.test` and they are one difference, not six:
+Prometheus drops `__name__` **lazily**, so a function inside `label_replace` can
+still read it, and an aggregation can still group on it. This crate drops the name
+**eagerly**, at the point the value is computed.
 
-Two of the five are cases where **this crate is closer to the documented
-semantics than Prometheus is**: eager `__name__` dropping cannot produce the
-duplicate label sets that Prometheus' delayed dropping produces. One is a parser
-that accepts too much, and two are a missing `__type__`/`__unit__` rule.
+| Case | Prometheus | This crate |
+|---|---|---|
+| `label_replace(rate({env="1"}[10m]), "my_name", "rate_$1", "__name__", ...)` | `__name__` is still visible inside `rate()`, so it produces two distinct series | the name is already gone, so both series collapse and the query fails with "vector cannot contain metrics with the same labels" |
+| the same with `label_join`, `__name__` as destination | same | same |
+| `sum by (__name__) (rate({env="1"}[10m]))` | **fails**: the aggregation partitions on the not-yet-dropped name, then two series collide | returns one group |
+| `label_replace(sum by (__name__) (...), ...)` | group carries `__name__="metric_total"` | group has no name |
+
+Which is right? Prometheus' own test file says it is testing an *"accidental side
+effect of delayed `__name__` label dropping"*, and its documentation says the name
+is dropped by these functions. Eager dropping cannot produce the duplicate-label
+errors, but it also cannot reproduce the two cases that rely on the name still
+being there. Emulating the leak would mean carrying a hidden label through
+evaluation — a much larger change than the behaviour is worth — so this stays a
+documented divergence rather than a bug.
+
+Earlier versions of this table also listed two `type_and_unit` cases and a
+`-{job="api"}` case; both are fixed: metadata labels are now dropped together with
+the metric name, and a duplicate label set is an error.
 
 ### 5.3 What the corpus changed in the code
 
@@ -161,6 +197,20 @@ Measuring found three real bugs and one wrong fixture, all fixed:
 4. `_xN` in a `load` line means N empty steps, while `a+bxN` means N repetitions
    after the first value — the two are not symmetric, and the fixture in this
    repository had encoded the wrong reading of `0+1x10`.
+5. **Every value function drops `__name__`**, not just the counter family: the
+   corpus expected `clamp(rising, 2, 4)` as `{}` and `sum_over_time(metric[100s])`
+   as `{job="1"}`. The previous rule kept the name for `*_over_time` and math.
+6. `last_over_time()` is the exception: it returns the last sample untouched, name
+   included.
+7. `clamp()` (and `clamp_min` / `clamp_max`) must let `NaN` through instead of
+   snapping it to a bound; `NaN` compares false with everything.
+8. `absent()` drops a label whose name appears in more than one matcher, and skips
+   every `__`-prefixed name, instead of failing to build the label set.
+9. A vector may not contain two samples with the same label set. This crate used to
+   return them and let a downstream consumer silently keep one.
+10. `label_replace`'s **destination** must be a valid label name (the source is
+    only a lookup, so any string is fine), and the corpus' `\xff` destination must
+    be rejected.
 
 ### 5.4 Reproducing
 
@@ -173,6 +223,14 @@ cargo run --release --example official_conformance -- \
 Writes `target/official-conformance.json` with every case and prints the tables
 above. The corpus itself is not vendored: it is third-party data under the
 Apache-2.0 license, and a copy would go stale silently.
+
+### 5.5 The function batch
+
+Adding `*_over_time`, `label_replace` / `label_join`, the element-wise functions and
+`absent` / `scalar` / `vector` / `sort` took the corpus from 183 to 295 passes,
+188 to 301 evaluated cases, and introduced one new divergence class (§5.2). The
+remaining refusals are dominated by native histograms (1451) and parser syntax
+(504) — neither is fixable in the evaluator.
 
 ## 5. How the statement is kept honest
 

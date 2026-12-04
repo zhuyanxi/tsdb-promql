@@ -278,11 +278,14 @@ fn every_supported_function_is_reachable() {
 }
 
 #[test]
-fn an_unknown_function_is_refused_rather_than_ignored() {
+fn an_unimplemented_function_is_refused_rather_than_ignored() {
     let (_dir, set) = fixtures::counter_set();
-    let error = instant(&set, "avg_over_time(linear_total[5m])", TS + 5 * MINUTE).unwrap_err();
+    // `absent_over_time` is still outside the supported subset; the error has to
+    // name it so a caller can tell "not implemented" from "no data".
+    let error = instant(&set, "absent_over_time(linear_total[5m])", TS + 5 * MINUTE)
+        .unwrap_err();
     assert!(matches!(error, Error::Unsupported(_)), "{error}");
-    assert!(error.to_string().contains("avg_over_time"), "{error}");
+    assert!(error.to_string().contains("absent_over_time"), "{error}");
 }
 
 #[test]

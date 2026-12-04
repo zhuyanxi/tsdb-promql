@@ -157,7 +157,7 @@ fn reduce(op: &AggregateOp, values: &[f64]) -> Result<Option<f64>> {
 /// the rounding error in a separate term and adds it back at the end, so the same
 /// input answers 10. Matching that is not pedantry: dashboards sum counters whose
 /// values differ by many orders of magnitude.
-fn kahan_sum(values: &[f64]) -> f64 {
+pub(crate) fn kahan_sum(values: &[f64]) -> f64 {
     let mut sum = 0.0f64;
     let mut correction = 0.0f64;
     for value in values {
@@ -188,7 +188,7 @@ fn kahan_sum(values: &[f64]) -> f64 {
 /// Dividing each value by the count *before* accumulating avoids the overflow,
 /// and compensating the accumulation keeps the small terms: `2/4 + 8/4` survives
 /// next to `1e100/4 - 1e100/4`.
-fn kahan_mean(values: &[f64]) -> f64 {
+pub(crate) fn kahan_mean(values: &[f64]) -> f64 {
     let count = values.len() as f64;
     let mut sum = 0.0f64;
     let mut correction = 0.0f64;
@@ -209,7 +209,7 @@ fn kahan_mean(values: &[f64]) -> f64 {
 
 /// Population variance, in one pass (Welford), so a large group does not
 /// accumulate catastrophic cancellation.
-fn variance(values: &[f64]) -> f64 {
+pub(crate) fn variance(values: &[f64]) -> f64 {
     let mut count = 0.0;
     let mut mean = 0.0;
     let mut m2 = 0.0;
@@ -228,7 +228,7 @@ fn variance(values: &[f64]) -> f64 {
 
 /// Linear-interpolation quantile, the definition Prometheus uses for
 /// `quantile()` and `histogram_quantile()`'s φ.
-fn quantile(values: &[f64], phi: f64) -> Result<f64> {
+pub(crate) fn quantile(values: &[f64], phi: f64) -> Result<f64> {
     if values.is_empty() {
         return Ok(f64::NAN);
     }
