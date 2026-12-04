@@ -109,6 +109,7 @@ procedure.
 | `docs/baseline.md` | P2.0: version matrix, what `promql-rs` actually provides, decisions D1–D5, known gaps G1–G7 |
 | `docs/compatibility.md` | the PromQL subset that works, the divergences inside it, what is refused, and the measured result against Prometheus' own suite |
 | `docs/conformance.md` | generated from the `.test` suite: pass / fail / skip per case |
+| `docs/parser-decision.md` | whether to replace the pinned parser with `prometheus-community/promql-rs`: what it is, what it costs, and the experiment that decides |
 | `docs/performance.md` | measured latency, concurrency, partition and batch-size effects, the high-cardinality curve, heap vs RSS, and what is not measured |
 
 ## Tests

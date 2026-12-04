@@ -167,6 +167,40 @@ fn main() {
             "eval_blocks": evals,
         })).collect::<Vec<_>>(),
     });
+    // The expressions the pinned parser rejects, one per line: the input for
+    // evaluating a replacement parser (`docs/parser-decision.md` §6).
+    let failures: Vec<String> = report
+        .files
+        .iter()
+        .flat_map(|file| file.cases.iter())
+        .filter(|case| {
+            case.status == Status::Skipped
+                && case
+                    .reason
+                    .as_deref()
+                    .is_some_and(|reason| reason.starts_with("promql-rs cannot parse"))
+        })
+        .map(|case| {
+            case.case
+                .split_once(": ")
+                .map(|(_, expression)| expression)
+                .unwrap_or(&case.case)
+                .to_string()
+        })
+        .collect();
+    let unique: std::collections::BTreeSet<&String> = failures.iter().collect();
+    let unparsable = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/parser-failures.txt");
+    std::fs::write(
+        &unparsable,
+        unique
+            .iter()
+            .map(|expression| expression.as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .expect("write parser failures");
+    println!("parser failures: {} unique expressions -> {}", unique.len(), unparsable.display());
+
     let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/official-conformance.json");
     std::fs::write(&target, serde_json::to_string_pretty(&json).expect("serialise"))
         .expect("write report");

@@ -11,7 +11,7 @@
 |---|---|---|
 | `tsdb-reader` | `=0.3.0` | The version `tsdb-blockset 0.1.1` re-exports types from. A different one is an API change here. |
 | `tsdb-blockset` | `=0.1.1` | The version whose `Definition of Done` the task list requires. |
-| `promql-rs` | `=0.1.1` | Latest published version; parser only (see §2). |
+| `promql-rs` | `=0.1.1` (candidate replacement under evaluation: `docs/parser-decision.md`) | Latest published version; parser only (see §2). |
 | `arrow` | `=60.2.0` | The version `datafusion 56.0.0` resolves to, so the graph holds exactly one Arrow. |
 | `datafusion` | `=56.0.0` | Requires `arrow ^60.1.0`; no default features, so the scan plan only pulls the physical-plan traits. |
 
