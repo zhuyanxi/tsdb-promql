@@ -201,6 +201,7 @@ pub enum TokenKind {
 
 pub mod lexer;
 pub mod literal;
+pub mod matcher;
 
 /// A parse failure, with the position a caller needs to point at the query.
 #[derive(Debug, Clone, PartialEq, Eq)]
