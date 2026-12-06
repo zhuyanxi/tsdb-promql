@@ -293,7 +293,7 @@ add(
     in_scope=["三种引号形态", "转义表", "错误位置"],
     out_scope=["正则编译（由函数层负责）"],
     docs=["`docs/compatibility.md` §5.2", "`src/conformance.rs` 的 `unescape`"],
-    deps=["TSDB-17"], points=3, priority="Highest", sprint="S1",
+    deps=["TSDB-17"], points=3, priority="Highest", sprint="S1", done=True, commit="b35e3e7",
 )
 
 add(

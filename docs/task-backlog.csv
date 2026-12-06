@@ -92,7 +92,7 @@ As 查询引擎开发者, I want 按 Go 的规则解析双引号、反引号与�
 - 正常流程: Given 反引号字符串，When 解析，Then 不做转义且可含双引号
 - 边界条件: Given `""\xff""`，When 解析，Then 得到 0xFF 字节；作为标签名时后续校验拒绝
 - 异常与权限: Given `'abc'`，When 解析，Then 报 parse 错误并指出单引号位置
-- 非功能要求: Given 含 `\u` 转义，When 解析，Then 与 Go `strconv.Unquote` 行为一致",Highest,3,EP2,EP2,S1,syntax,TSDB-17,Backlog
+- 非功能要求: Given 含 `\u` 转义，When 解析，Then 与 Go `strconv.Unquote` 行为一致",Highest,3,EP2,EP2,S1,"syntax,done",TSDB-17,Done
 ,Story,[TSDB-20] 标签匹配器与 metric name 合成,,"`api{job=""x""}` 与 `{__name__=""api"",job=""x""}` 在 Prometheus 里等价；旧实现靠字符串拼接转换，容易在转义与顺序上出错。
 
 As 查询引擎开发者, I want 把 `{k=""v""}` 与裸指标名解析成统一的匹配器列表, so that 选择器在语法层就只有一个形态，语义层不必再区分两种写法.","- 正常流程: Given `api{job=""x""}`，When 解析，Then AST 含 `__name__=""api""` 与 `job=""x""` 两个匹配器

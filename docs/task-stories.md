@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：5 / 71 个事项已完成（16 / 360 点）。**
+**进度：6 / 71 个事项已完成（19 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -44,7 +44,7 @@
 | 3 | TSDB-14 | Task | 统一错误分类与稳定错误码 | Highest | 3 | S0 | TSDB-12 | ✅ |
 | 4 | TSDB-17 | Story | 词法骨架与 token 集 | Highest | 5 | S1 | TSDB-14 | ✅ |
 | 5 | TSDB-18 | Story | 数字与时长字面量 | Highest | 3 | S1 | TSDB-17 | ✅ |
-| 6 | TSDB-19 | Story | 字符串与转义（Go 语义） | Highest | 3 | S1 | TSDB-17 | ⬜ |
+| 6 | TSDB-19 | Story | 字符串与转义（Go 语义） | Highest | 3 | S1 | TSDB-17 | ✅ |
 | 7 | TSDB-20 | Story | 标签匹配器与 metric name 合成 | Highest | 3 | S1 | TSDB-17 | ⬜ |
 | 8 | TSDB-21 | Story | 表达式优先级与结合性 | Highest | 5 | S2 | TSDB-20 | ⬜ |
 | 9 | TSDB-22 | Story | 聚合、函数调用、子查询、@/offset 语法 | Highest | 5 | S2 | TSDB-21 | ⬜ |
@@ -342,7 +342,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP2 | Highest | 3 | S1 | #TSDB-17 | ⬜ 未完成 |
+| Story | EP2 | Highest | 3 | S1 | #TSDB-17 | ✅ 已完成（`b35e3e7`） |
 
 #### 1. 用户故事
 
@@ -356,11 +356,11 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `"a\nb"`，When 解析字符串，Then 得到含换行的值
-- [ ] **正常流程**：Given 反引号字符串，When 解析，Then 不做转义且可含双引号
-- [ ] **边界条件**：Given `"\xff"`，When 解析，Then 得到 0xFF 字节；作为标签名时后续校验拒绝
-- [ ] **异常与权限**：Given `'abc'`，When 解析，Then 报 parse 错误并指出单引号位置
-- [ ] **非功能要求**：Given 含 `\u` 转义，When 解析，Then 与 Go `strconv.Unquote` 行为一致
+- [x] **正常流程**：Given `"a\nb"`，When 解析字符串，Then 得到含换行的值
+- [x] **正常流程**：Given 反引号字符串，When 解析，Then 不做转义且可含双引号
+- [x] **边界条件**：Given `"\xff"`，When 解析，Then 得到 0xFF 字节；作为标签名时后续校验拒绝
+- [x] **异常与权限**：Given `'abc'`，When 解析，Then 报 parse 错误并指出单引号位置
+- [x] **非功能要求**：Given 含 `\u` 转义，When 解析，Then 与 Go `strconv.Unquote` 行为一致
 
 #### 4. 范围界定
 
