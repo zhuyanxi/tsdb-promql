@@ -74,6 +74,19 @@ impl Error {
         matches!(self, Error::Unsupported(_))
     }
 
+    /// The standard "skeleton placeholder" error, naming the ticket that fills it in.
+    ///
+    /// Every unimplemented layer of the compiler uses this one constructor, so a
+    /// caller (and an integration test) can tell "the compiler is not built yet"
+    /// apart from "your query is wrong" without matching on message text.
+    #[cfg(feature = "syntax")]
+    pub(crate) fn placeholder(item: &str, ticket: &str) -> Self {
+        Error::Unsupported(format!(
+            "{item} is a skeleton placeholder (Jira {ticket}); \
+             the compiler layer that fills it in is not built yet"
+        ))
+    }
+
     /// True when the query was cancelled, in which case the caller normally
     /// stops the whole query instead of recording a failure.
     pub fn is_cancelled(&self) -> bool {

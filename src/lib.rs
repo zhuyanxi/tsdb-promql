@@ -13,6 +13,38 @@
 //!                     └──────► DataFusion plan ◄─────┘
 //! ```
 //!
+//! # Layers (Jira TSDB-12)
+//!
+//! Alongside the adapter path above, this crate is growing into an independent
+//! PromQL compiler: text in, Arrow batches out, with DataFusion as one of two
+//! interchangeable execution backends. The layers are behind feature flags so a
+//! build can contain exactly the part it needs, and the flags encode the dependency
+//! direction rather than leaving it to convention:
+//!
+//! ```text
+//! syntax ──► semantics ──► plan ──┬──► runtime              (no DataFusion)
+//!                                 └──► backend-datafusion   (optional)
+//! ```
+//!
+//! | Feature | Modules | Must not depend on |
+//! |---|---|---|
+//! | `syntax` | `syntax` | arrow, datafusion, the block layer |
+//! | `semantics` | `semantics` | arrow, datafusion, the block layer |
+//! | `plan` | `plan` | arrow, datafusion, the block layer |
+//! | `runtime` | `runtime` | datafusion |
+//! | `backend-datafusion` | `backend_datafusion` | the native runtime |
+//! | `skeleton` (default) | the four compiler layers above | — |
+//!
+//! The table names modules as code rather than as links: with the flags off they do
+//! not exist, and this documentation has to build in every configuration.
+//!
+//! Every module in this group is a **skeleton**: it carries the contracts and
+//! placeholder implementations agreed in TSDB-12, and each operation refuses with
+//! [`Error::Unsupported`] naming the Jira item that will fill it in. Turning the
+//! flags off (`--no-default-features`) reproduces the pre-refactor crate exactly;
+//! turning them on adds types and refusals, never behaviour. The adapter path
+//! described above is unaffected either way.
+//!
 //! # What is here
 //!
 //! * [`matcher_adapter`] — a PromQL selector becomes a matcher list, including
@@ -51,6 +83,21 @@
 #![deny(rustdoc::broken_intra_doc_links)]
 #![forbid(unsafe_code)]
 
+// The compiler layers. Order matters for readability only: the actual dependency
+// direction is enforced by the feature graph in Cargo.toml (semantics enables
+// syntax, plan enables semantics, and so on).
+#[cfg(feature = "syntax")]
+pub mod syntax;
+#[cfg(feature = "semantics")]
+pub mod semantics;
+#[cfg(feature = "plan")]
+pub mod plan;
+#[cfg(feature = "runtime")]
+pub mod runtime;
+#[cfg(feature = "backend-datafusion")]
+pub mod backend_datafusion;
+
+// The adapter path: unchanged, and independent of the compiler features above.
 pub mod conformance;
 pub mod error;
 pub mod eval;
@@ -76,3 +123,34 @@ pub use conformance::{ConformanceReport, Status, TestFile};
 pub use query::{execute, parse, Query, QueryResult, MAX_RANGE_POINTS};
 pub use source::{BlockSetSource, ScanOptions, SeriesCursor, SeriesSource, SeriesSamples};
 pub use value::{InstantSample, RangeSeries, Value};
+
+/// Which compiler layers this build contains, innermost first.
+///
+/// The list is the runtime answer to "what is compiled in"; it exists so callers
+/// and tests can branch on it without scattering `cfg!` across the codebase, and so
+/// a build with the layers disabled is visibly different from one without.
+///
+/// ```text
+/// cargo run --features skeleton                  -> ["syntax", "semantics", "plan", "runtime"]
+/// cargo run --no-default-features                -> []
+/// cargo run --features backend-datafusion        -> ["syntax", "semantics", "plan", "backend-datafusion"]
+/// ```
+pub fn compiled_layers() -> Vec<&'static str> {
+    let mut layers = Vec::new();
+    if cfg!(feature = "syntax") {
+        layers.push("syntax");
+    }
+    if cfg!(feature = "semantics") {
+        layers.push("semantics");
+    }
+    if cfg!(feature = "plan") {
+        layers.push("plan");
+    }
+    if cfg!(feature = "runtime") {
+        layers.push("runtime");
+    }
+    if cfg!(feature = "backend-datafusion") {
+        layers.push("backend-datafusion");
+    }
+    layers
+}

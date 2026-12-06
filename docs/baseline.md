@@ -30,6 +30,26 @@ reviewed change that must:
    `TimeRange`, `Span` and `CounterResetHint`;
 4. for `arrow`, move `datafusion` in the same commit or not at all.
 
+### 1.3 Feature flags
+
+The compiler layers introduced by Jira TSDB-12 are behind additive feature flags.
+The flags encode the dependency direction, so Cargo enforces it before the CI check
+(TSDB-13) exists:
+
+| Feature | Turns on | Depends on |
+|---|---|---|
+| `skeleton` (default) | `syntax`, `semantics`, `plan`, `runtime` | — |
+| `syntax` | lexer/parser/AST contract | — |
+| `semantics` | types, labels, time, signatures | `syntax` |
+| `plan` | logical IR + planner | `semantics` |
+| `runtime` | native vectorized executor | `plan` |
+| `backend-datafusion` | DataFusion lowering | `plan` (not `runtime`) |
+
+`--no-default-features` reproduces the pre-TSDB-12 crate exactly (312 tests, the
+same corpus numbers). The layers currently contain contracts and placeholders only:
+each entry point returns `Error::Unsupported` naming the Jira item that fills it in,
+so a build with the flags on adds types and typed refusals, never behaviour.
+
 ## 2. What `promql-rs 0.1.1` actually is
 
 Researched from the published crate, not from its README:

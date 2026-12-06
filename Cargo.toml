@@ -12,6 +12,27 @@ readme = "README.md"
 keywords = ["prometheus", "promql", "tsdb", "query", "arrow"]
 categories = ["database", "database-implementations"]
 
+[features]
+# The compiler skeleton (Jira TSDB-12). Layers are additive, and each one turns on
+# the layer it depends on, so the dependency direction is enforced by Cargo rather
+# than by convention:
+#
+#   syntax <- semantics <- plan <- { runtime, backend-datafusion }
+#
+# `--no-default-features` reproduces the pre-refactor crate exactly: every module
+# introduced here is behind one of these flags. The modules contain contracts and
+# placeholders only, so the flag changes what compiles, not what the crate does.
+default = ["skeleton"]
+skeleton = ["syntax", "semantics", "plan", "runtime"]
+syntax = []
+semantics = ["syntax"]
+plan = ["semantics"]
+runtime = ["plan"]
+# The optional DataFusion lowering. It depends on the plan IR and not on the
+# runtime: the two backends are alternatives, not layers. Declared now (TSDB-50),
+# filled in later.
+backend-datafusion = ["plan"]
+
 [dependencies]
 # Pinned exactly. `tsdb-blockset` re-exports types from `tsdb-reader`, so a
 # version drift in either one is an API change here. See docs/baseline.md.
