@@ -1,0 +1,62 @@
+name: ci
+
+# The gates Jira TSDB-13 asks for: the compiler layers build in every supported
+# configuration, and the boundary guard (tests/boundaries.rs) fails the build when a
+# layer reaches for something it must not use.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Keep the doc job honest: a broken intra-doc link is a build failure, which is
+  # what a reduced-feature build needs to stay truthful about its own docs.
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Every configuration the feature graph allows. A build that only works with
+      # the default features is not a supported configuration, it is a coincidence.
+      - name: build (default features)
+        run: cargo build --all-targets
+
+      - name: build (compiler layers off)
+        run: cargo build --no-default-features
+
+      - name: build (DataFusion backend only)
+        run: cargo build --no-default-features --features backend-datafusion
+
+      # `--all-targets` includes tests/boundaries.rs, so the boundary guard runs
+      # here rather than in a step of its own: one gate, one failure mode.
+      - name: test (default features)
+        run: cargo test --all-targets
+
+      - name: test (compiler layers off)
+        run: cargo test --no-default-features
+
+      - name: clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: documentation
+        run: cargo doc --no-deps
+
+      - name: documentation (compiler layers off)
+        run: cargo doc --no-deps --no-default-features
+
+      # Advisory until the tree is formatted: `cargo fmt --check` currently reports
+      # drift in benches/ and tests/. Making it blocking is a separate chore, and
+      # folding a repo-wide reformat into a feature change would bury the diff.
+      - name: formatting (advisory)
+        continue-on-error: true
+        run: cargo fmt --check

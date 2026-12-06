@@ -45,10 +45,19 @@ The flags encode the dependency direction, so Cargo enforces it before the CI ch
 | `runtime` | native vectorized executor | `plan` |
 | `backend-datafusion` | DataFusion lowering | `plan` (not `runtime`) |
 
-`--no-default-features` reproduces the pre-TSDB-12 crate exactly (312 tests, the
-same corpus numbers). The layers currently contain contracts and placeholders only:
-each entry point returns `Error::Unsupported` naming the Jira item that fills it in,
-so a build with the flags on adds types and typed refusals, never behaviour.
+`--no-default-features` reproduces the pre-TSDB-12 crate exactly (the same 312
+tests and the same corpus numbers). The layers currently contain contracts and
+placeholders only: each entry point returns `Error::Unsupported` naming the Jira item
+that fills it in, so a build with the flags on adds types and typed refusals, never
+behaviour.
+
+Cargo enforces the *positive* half of the direction (a layer cannot be built without
+the one it sits on). The *negative* half — `syntax` must not reach for `arrow`,
+`runtime` must not reach for `datafusion`, no layer may import the legacy
+`promql-rs` AST — is checked by `tests/boundaries.rs` (TSDB-13), which runs as part
+of `cargo test --all-targets` and reports the file, the line, the reason and the fix
+for each violation. An override is written `// boundary-allow: <reason>` on the line,
+and a reason shorter than eight characters is itself a violation.
 
 ## 2. What `promql-rs 0.1.1` actually is
 
