@@ -77,10 +77,9 @@ fn the_parser_rejects_these_known_forms() {
         let error = parse_expression(expression)
             .err()
             .unwrap_or_else(|| panic!("{expression} should not parse"));
-        assert!(
-            error.to_string().starts_with("promql parse error"),
-            "{expression}: {error}"
-        );
+        // Assert the category, not the message: TSDB-14 made "which stage refused"
+        // the stable contract, and a message is allowed to be reworded.
+        assert!(error.is_parse(), "{expression}: {error}");
     }
 }
 

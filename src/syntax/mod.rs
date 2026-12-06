@@ -15,9 +15,9 @@
 //!
 //! | Item | Owner |
 //! |---|---|
-//! | [`Span`] | TSDB-17 (lexer) |
-//! | [`Token`] | TSDB-17 |
-//! | [`parse`] | TSDB-17 … TSDB-22 |
+//! | [`Span`], [`Token`], [`TokenKind`] | TSDB-17 (done) |
+//! | [`lexer::scan`] | TSDB-17 (done) |
+//! | [`parse`] | TSDB-21 … TSDB-22 |
 //! | [`Expr`], [`ValueType`] | TSDB-27 |
 //!
 //! # What this module must never do
@@ -59,17 +59,103 @@ impl Span {
     }
 }
 
-/// One lexical token, as produced by the lexer (TSDB-17).
+/// One lexical token, as produced by [`lexer::scan`].
 ///
-/// The kind is deliberately a string for now: the token enum lands with the
-/// lexer, and inventing a half-set here would only have to be rewritten.
+/// `text` is the raw slice of the input the token came from, never normalised:
+/// the parser decides what `5m` means, and TSDB-19 decides what `"\xff"` decodes
+/// to. Keeping the source text means a token can always be printed back exactly as
+/// it was written, which is what error messages need.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
+    /// What kind of token this is.
+    pub kind: TokenKind,
     /// The token's original text, never normalised.
     pub text: String,
     /// Where it came from.
     pub span: Span,
 }
+
+impl Token {
+    /// True when the token is the keyword `word` (case-insensitive, as PromQL is).
+    pub fn is_keyword(&self, word: &str) -> bool {
+        matches!(self.kind, TokenKind::Keyword)
+            && self.text.eq_ignore_ascii_case(word)
+    }
+}
+
+/// The token categories the lexer distinguishes.
+///
+/// Deliberately smaller than Prometheus' `ItemType`: aggregators (`sum`, `topk`, …)
+/// and function names are [`TokenKind::Identifier`] here, because whether a name is
+/// an aggregator depends on where it appears, and that is the parser's question
+/// (TSDB-21). What the lexer does decide is everything where the *shape* of the text
+/// settles it: brackets, operators, numbers versus durations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TokenKind {
+    /// A metric name, label name, function or aggregator name.
+    Identifier,
+    /// One of the words that change the grammar: `and`, `or`, `unless`, `atan2`,
+    /// `bool`, `by`, `without`, `on`, `ignoring`, `group_left`, `group_right`,
+    /// `offset`.
+    Keyword,
+    /// A number: decimal, exponent, hex, or `Inf`/`NaN`.
+    Number,
+    /// A duration such as `5m` or `1h30m`, kept as one token on purpose.
+    Duration,
+    /// A quoted string, including its quotes; TSDB-19 owns the decoding.
+    String,
+    /// `(`
+    LeftParen,
+    /// `)`
+    RightParen,
+    /// `{`
+    LeftBrace,
+    /// `}`
+    RightBrace,
+    /// `[`
+    LeftBracket,
+    /// `]`
+    RightBracket,
+    /// `,`
+    Comma,
+    /// `:`
+    Colon,
+    /// `+`
+    Plus,
+    /// `-`
+    Minus,
+    /// `*`
+    Star,
+    /// `/`
+    Slash,
+    /// `%`
+    Percent,
+    /// `^`
+    Caret,
+    /// `=`
+    Assign,
+    /// `==`
+    Equal,
+    /// `!=`
+    NotEqual,
+    /// `>`
+    Greater,
+    /// `<`
+    Less,
+    /// `>=`
+    GreaterEqual,
+    /// `<=`
+    LessEqual,
+    /// `=~`
+    RegexpMatch,
+    /// `!~`
+    RegexpNotMatch,
+    /// `@`
+    At,
+}
+
+pub mod lexer;
 
 /// A parse failure, with the position a caller needs to point at the query.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +196,14 @@ impl fmt::Display for SyntaxError {
 }
 
 impl std::error::Error for SyntaxError {}
+
+impl From<SyntaxError> for Error {
+    /// A syntax failure is a [`Category::Parse`](crate::Category::Parse) failure: the
+    /// text is not PromQL, and no amount of retrying will change that.
+    fn from(error: SyntaxError) -> Self {
+        Error::Parse(error.to_string())
+    }
+}
 
 /// The type a PromQL expression evaluates to.
 ///

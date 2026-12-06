@@ -117,10 +117,12 @@ pub enum Error {
     #[error("datafusion error: {0}")]
     DataFusion(#[from] datafusion::error::DataFusionError),
 
-    /// `promql-rs` could not parse the expression.
+    /// The expression could not be lexed or parsed.
     ///
-    /// Category: [`Category::Parse`].
-    #[error("promql parse error: {0}")]
+    /// Category: [`Category::Parse`]. Raised by this crate's own front end
+    /// (`syntax::lexer::scan`, later `syntax::parse`) and by the legacy
+    /// `promql-rs` path while it still exists.
+    #[error("parse error: {0}")]
     Parse(String),
 
     /// The expression parses but is not valid PromQL: a type mismatch, a bad
@@ -200,6 +202,14 @@ impl Error {
     /// The stable code for this failure, e.g. `E_SEMANTIC`.
     pub fn code(&self) -> &'static str {
         self.category().code()
+    }
+
+    /// True when the text was not valid PromQL.
+    ///
+    /// The counterpart of [`Error::is_unsupported`] for the other half of the
+    /// taxonomy: a parse failure is a caller mistake, a feature gap is ours.
+    pub fn is_parse(&self) -> bool {
+        self.category() == Category::Parse
     }
 
     /// True when the failure is "this crate cannot do that yet" rather than

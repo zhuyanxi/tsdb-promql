@@ -293,7 +293,9 @@ fn violations_in(module: &str, file: &str, code: &str) -> Vec<Violation> {
                 continue;
             }
             let allowed = if let Some(name) = path.strip_prefix("crate::") {
-                rule.crate_modules.contains(&name)
+                // A file may name the layer it lives in: `crate::syntax::Span` from
+                // `src/syntax/lexer.rs` is a self-reference, not a dependency.
+                name == rule.module || rule.crate_modules.contains(&name)
             } else {
                 rule.extern_crates.contains(&path.as_str())
             };
@@ -379,6 +381,7 @@ fn the_guard_actually_fails_on_a_violation() {
     let cases = [
         ("syntax", "use arrow::array::Int32Array;", "arrow"),
         ("syntax", "use crate::runtime::Executor;", "crate::runtime"),
+        ("syntax", "use crate::Error;", "crate::Error"),
         ("semantics", "use tsdb_blockset::BlockSet;", "tsdb_blockset"),
         ("plan", "use promql_rs::ast::Expr;", "promql_rs"),
         ("runtime", "use datafusion::prelude::SessionContext;", "datafusion"),
@@ -399,6 +402,9 @@ fn the_guard_actually_fails_on_a_violation() {
 fn the_guard_accepts_what_the_rules_allow() {
     let allowed = [
         ("syntax", "use crate::error::{Error, Result};"),
+        // A layer naming itself is not a boundary crossing.
+        ("syntax", "use crate::syntax::Span;"),
+        ("syntax", "use crate::syntax::Span;"),
         ("syntax", "use std::fmt;"),
         ("semantics", "use crate::syntax::Expr;"),
         ("plan", "use crate::semantics::AnalyzedQuery;"),
