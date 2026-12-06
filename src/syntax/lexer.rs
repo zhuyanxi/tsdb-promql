@@ -169,6 +169,16 @@ fn scan_token(cursor: &mut Cursor<'_>) -> Result<TokenKind> {
         return Ok(kind);
     }
 
+    if character == '\'' {
+        let start = cursor.offset();
+        let end = start + character.len_utf8() as u32;
+        return Err(SyntaxError::at(
+            "single-quoted strings are not valid PromQL; use double quotes or backticks",
+            Span::new(start, end),
+        )
+        .into());
+    }
+
     if character == '"' || character == '`' {
         return scan_string(cursor);
     }
@@ -565,6 +575,15 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("unexpected character"), "{message}");
         assert!(message.contains("3..4"), "{message}");
+    }
+
+    #[test]
+    fn a_single_quoted_string_points_at_the_quote() {
+        let error = scan("x{'a'}").unwrap_err();
+        assert!(error.is_parse(), "{error}");
+        let message = error.to_string();
+        assert!(message.contains("single-quoted"), "{message}");
+        assert!(message.contains("2..3"), "should point at the quote: {message}");
     }
 
     #[test]

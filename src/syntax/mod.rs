@@ -94,6 +94,17 @@ impl Token {
         literal::parse_number(&self.text)
     }
 
+    /// This token's decoded string value.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Semantic`] when the token is not a string, and [`Error::Parse`] when
+    /// its escapes or quotes are not valid — see [`literal::parse_string`].
+    pub fn string(&self) -> Result<String> {
+        self.expect_kind(TokenKind::String, "a string")?;
+        literal::parse_string(&self.text)
+    }
+
     /// This token's duration in milliseconds.
     ///
     /// # Errors
