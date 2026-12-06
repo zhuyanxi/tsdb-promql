@@ -100,7 +100,7 @@ As 查询引擎开发者, I want 把 `{k=""v""}` 与裸指标名解析成统一�
 - 边界条件: Given 空标签集 `{}`，When 解析，Then 报错（至少一个匹配器不能为空串）
 - 边界条件: Given 重复标签 `{a=""1"",a=""2""}`，When 解析，Then 报错
 - 异常与权限: Given 未闭合花括号，When 解析，Then 报错并指向起始位置
-- 非功能要求: Given 1,000 个匹配器，When 解析，Then 保持线性时间",Highest,3,EP2,EP2,S1,syntax,TSDB-17,Backlog
+- 非功能要求: Given 1,000 个匹配器，When 解析，Then 保持线性时间",Highest,3,EP2,EP2,S1,"syntax,done",TSDB-17,Done
 ,Story,[TSDB-21] 表达式优先级与结合性,,"优先级错误不会报错，只会算错——这是最贵的一类 bug。语料里 `operators.test` 有 214 个用例专门盯这件事。
 
 As 查询引擎开发者, I want 按 Prometheus 的优先级表构建一元/二元/比较/集合表达式的语法树, so that `-1^2`、`a or b and c` 这类表达式不会因优先级错误而算错.","- 正常流程: Given `1+2*3`，When 解析，Then 树形为 `1+(2*3)`

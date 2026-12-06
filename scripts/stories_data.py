@@ -318,7 +318,7 @@ add(
     in_scope=["四种匹配运算符", "`__name__` 合成", "重复与空匹配器校验"],
     out_scope=["正则编译与锚定（TSDB-30）"],
     docs=["`src/matcher_adapter.rs`（现有规则的来源）"],
-    deps=["TSDB-17"], points=3, priority="Highest", sprint="S1",
+    deps=["TSDB-17"], points=3, priority="Highest", sprint="S1", done=True, commit="415fc29",
 )
 
 add(
