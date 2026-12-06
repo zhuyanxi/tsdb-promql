@@ -59,6 +59,32 @@ of `cargo test --all-targets` and reports the file, the line, the reason and the
 for each violation. An override is written `// boundary-allow: <reason>` on the line,
 and a reason shorter than eight characters is itself a violation.
 
+### 1.4 Error categories
+
+Every failure carries a `Category` naming the stage that refused it, and a stable
+code that does not change when the message does:
+
+| Category | Code | Raised when |
+|---|---|---|
+| `Parse` | `E_PARSE` | the text is not PromQL |
+| `Semantic` | `E_SEMANTIC` | it parses but is invalid: type, grouping, selector, arguments |
+| `Plan` | `E_PLAN` | valid query, but lowering it failed (a compiler bug or a refused combination) |
+| `Execution` | `E_EXECUTION` | the plan ran and the data, a batch or a conversion failed |
+| `Resource` | `E_RESOURCE` | a configured bound was exceeded; retrying with a larger bound may work |
+| `Cancelled` | `E_CANCELLED` | the caller stopped the query |
+| `Unsupported` | `E_UNSUPPORTED` | this build refuses that construct on purpose |
+
+`Unsupported` is the only category that is not a pipeline stage: it is a verdict, and
+it can be raised from any stage. The conformance runner counts it as *skipped* rather
+than *failed*, which is why the distinction has to survive in the error type and not
+just in a message prefix.
+
+`Error::category()` is total — every variant maps to exactly one category, and the
+unit test that pins the mapping stops compiling when a variant is added. Foreign
+failures keep their own variant (`BlockSet`, `Arrow`, `DataFusion`) because the cause
+matters for recovery, but they all report `Execution` as their category; a cancelled
+read reports `Cancelled`, because the caller asked for it and nothing is wrong.
+
 ## 2. What `promql-rs 0.1.1` actually is
 
 Researched from the published crate, not from its README:

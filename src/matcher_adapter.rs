@@ -78,7 +78,7 @@ impl SelectorMatchers {
             }
         }
         if !any_restrictive {
-            return Err(Error::InvalidQuery(
+            return Err(Error::Semantic(
                 "vector selector must contain at least one non-empty matcher".into(),
             ));
         }
@@ -125,7 +125,7 @@ pub fn convert_matcher(matcher: &PromMatcher) -> Result<LabelMatcher> {
 pub fn matches_empty(matcher: &LabelMatcher) -> Result<bool> {
     matcher
         .matches("")
-        .map_err(|error| Error::InvalidQuery(format!("matcher {matcher}: {error}")))
+        .map_err(|error| Error::Semantic(format!("matcher {matcher}: {error}")))
 }
 
 #[cfg(test)]
@@ -191,7 +191,7 @@ mod tests {
         for expression in [r#"{job=""}"#, r#"{job=~".*"}"#, r#"{job!~".+"}"#] {
             let error = matchers_from_selector(&selector(expression)).unwrap_err();
             assert!(
-                matches!(error, Error::InvalidQuery(_)),
+                matches!(error, Error::Semantic(_)),
                 "{expression}: {error}"
             );
         }
@@ -231,6 +231,6 @@ mod tests {
         let selector = selector(r#"{job=~"a["}"#);
         let matcher = convert_matcher(&selector.label_matchers[0]).unwrap();
         let error = matches_empty(&matcher).unwrap_err();
-        assert!(matches!(error, Error::InvalidQuery(_)), "{error}");
+        assert!(matches!(error, Error::Semantic(_)), "{error}");
     }
 }

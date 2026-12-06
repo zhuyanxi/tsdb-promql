@@ -254,7 +254,7 @@ impl<'a, S: SeriesSource<'a>> Evaluator<'a, S> {
             AtModifier::End => self.query_end,
             AtModifier::Timestamp(seconds) => (seconds as i64)
                 .checked_mul(1000)
-                .ok_or_else(|| Error::InvalidQuery(format!("@ {seconds} is out of range")))?,
+                .ok_or_else(|| Error::Semantic(format!("@ {seconds} is out of range")))?,
         };
         let offset = selector.offset.as_millis() as i64;
 
@@ -315,7 +315,7 @@ impl<'a, S: SeriesSource<'a>> Evaluator<'a, S> {
         ts: i64,
     ) -> Result<(Vec<RangeSeries>, i64, i64, i64)> {
         let Some(argument) = call.args.first() else {
-            return Err(Error::InvalidQuery(format!(
+            return Err(Error::Semantic(format!(
                 "{}() needs one range-vector argument",
                 call.func.name
             )));

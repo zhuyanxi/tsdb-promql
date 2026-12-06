@@ -48,7 +48,7 @@ pub(crate) fn evaluate<'a, S: SeriesSource<'a>>(
         AggregateOp::Topk | AggregateOp::Bottomk => {
             let k = parameter(evaluator, aggregate, ts)?;
             if k.is_nan() {
-                return Err(Error::InvalidQuery(format!(
+                return Err(Error::Semantic(format!(
                     "{:?} needs a numeric parameter, got NaN",
                     aggregate.op
                 )));
@@ -61,7 +61,7 @@ pub(crate) fn evaluate<'a, S: SeriesSource<'a>>(
             let name = match aggregate.param.as_deref().map(unwrap_parens) {
                 Some(Expr::StringLiteral(literal)) => literal.value.clone(),
                 _ => {
-                    return Err(Error::InvalidQuery(
+                    return Err(Error::Semantic(
                         "count_values() needs a label name as its first argument".into(),
                     ))
                 }
@@ -95,7 +95,7 @@ fn parameter<'a, S: SeriesSource<'a>>(
     ts: i64,
 ) -> Result<f64> {
     let Some(param) = aggregate.param.as_deref() else {
-        return Err(Error::InvalidQuery(format!(
+        return Err(Error::Semantic(format!(
             "{:?} needs a parameter",
             aggregate.op
         )));

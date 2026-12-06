@@ -64,7 +64,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Error, Result};
+use crate::error::{Category, Error, Result};
 use crate::query::{execute, Query, QueryResult};
 use crate::source::SeriesSource;
 use crate::value::render_value;
@@ -245,6 +245,13 @@ pub struct CaseReport {
     /// Why it failed or was skipped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Which pipeline stage refused the case, when one did.
+    ///
+    /// [`None`] on a passing case, and on a failing one whose only problem is that
+    /// the values disagreed — there is no error to classify there, and the reason
+    /// string is the detail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<Category>,
 }
 
 /// Result of one file.
@@ -276,23 +283,53 @@ pub struct ConformanceReport {
     pub files: Vec<FileReport>,
     /// Totals.
     pub summary: Summary,
+    /// Non-passing cases per cause, keyed by [`Category::as_str`] or `"mismatch"`.
+    ///
+    /// This is the answer to "what kind of gap is this corpus showing": a parser
+    /// gap and a wrong answer are both failures of the suite, but only one of them
+    /// is fixed by rewriting the parser. Keyed by string so the JSON stays readable
+    /// and a new category does not break older consumers.
+    pub categories: BTreeMap<String, usize>,
 }
 
 impl ConformanceReport {
     /// Builds a report from per-file results.
     pub fn new(files: Vec<FileReport>) -> Self {
         let mut summary = Summary::default();
+        let mut categories: BTreeMap<String, usize> = BTreeMap::new();
         for file in &files {
             for case in &file.cases {
                 summary.total += 1;
                 match case.status {
-                    Status::Passed => summary.passed += 1,
+                    Status::Passed => {
+                        summary.passed += 1;
+                        continue;
+                    }
                     Status::Failed => summary.failed += 1,
                     Status::Skipped => summary.skipped += 1,
                 }
+                // A case without a category ran and disagreed; there is no stage to
+                // blame, so it gets its own bucket rather than being folded into one.
+                let key = case
+                    .category
+                    .map(|category| category.as_str().to_string())
+                    .unwrap_or_else(|| "mismatch".to_string());
+                *categories.entry(key).or_default() += 1;
             }
         }
-        Self { files, summary }
+        Self {
+            files,
+            summary,
+            categories,
+        }
+    }
+
+    /// The number of non-passing cases explained by `category`.
+    pub fn count(&self, category: Category) -> usize {
+        self.categories
+            .get(category.as_str())
+            .copied()
+            .unwrap_or_default()
     }
 
     /// True when nothing failed, i.e. every case either passed or was skipped.
@@ -318,6 +355,12 @@ impl ConformanceReport {
             "| {} | {} | {} | {} |\n\n",
             self.summary.passed, self.summary.failed, self.summary.skipped, self.summary.total
         ));
+        out.push_str("Non-passing cases by cause (`docs/baseline.md` §1.4):\n\n");
+        out.push_str("| Cause | Cases |\n|---|---:|\n");
+        for (category, count) in &self.categories {
+            out.push_str(&format!("| {category} | {count} |\n"));
+        }
+        out.push('\n');
         for file in &self.files {
             out.push_str(&format!("## `{}`\n\n", file.file));
             out.push_str("| Case | Status | Reason |\n|---|---|---|\n");
@@ -507,7 +550,7 @@ pub fn parse_test_file(name: &str, text: &str) -> Result<TestFile> {
         cases.push(case);
     }
     if cases.is_empty() {
-        return Err(Error::InvalidQuery(format!(
+        return Err(Error::Semantic(format!(
             "{name}: no `eval` block found"
         )));
     }
@@ -534,7 +577,7 @@ fn mark_unsupported(phase: &mut Phase, file: &mut Option<String>, reason: String
 }
 
 fn parse_error(line: usize, message: &str) -> Error {
-    Error::InvalidQuery(format!("line {line}: {message}"))
+    Error::Semantic(format!("line {line}: {message}"))
 }
 
 fn strip_comment(line: &str) -> &str {
@@ -1126,9 +1169,9 @@ pub fn parse_label_set(selector: &str) -> Result<Vec<(String, String)>> {
         Some(index) => {
             let end = selector
                 .rfind('}')
-                .ok_or_else(|| Error::InvalidQuery("a label set needs a closing brace".into()))?;
+                .ok_or_else(|| Error::Semantic("a label set needs a closing brace".into()))?;
             if end != selector.len() - 1 {
-                return Err(Error::InvalidQuery(
+                return Err(Error::Semantic(
                     "unexpected text after the label set".into(),
                 ));
             }
@@ -1146,12 +1189,12 @@ pub fn parse_label_set(selector: &str) -> Result<Vec<(String, String)>> {
         }
         let (name, value) = part
             .split_once('=')
-            .ok_or_else(|| Error::InvalidQuery(format!("cannot parse the label {part:?}")))?;
+            .ok_or_else(|| Error::Semantic(format!("cannot parse the label {part:?}")))?;
         let value = value.trim();
         let value = value
             .strip_prefix('"')
             .and_then(|rest| rest.strip_suffix('"'))
-            .ok_or_else(|| Error::InvalidQuery("label values must be quoted".into()))?;
+            .ok_or_else(|| Error::Semantic("label values must be quoted".into()))?;
         pairs.push((name.trim().to_string(), unescape(value)));
     }
     pairs.sort();
@@ -1311,17 +1354,21 @@ where
     // A reason that travels with the data or the expectation outranks everything:
     // running a case against partial data would produce a number that looks real.
     if let Some(reason) = &case.unsupported {
-        return skipped(case, reason.clone());
+        return skipped(case, reason.clone(), Category::Unsupported);
     }
     if let Some(reason) = file
         .phases
         .get(case.phase)
         .and_then(|phase| phase.unsupported.clone())
     {
-        return skipped(case, reason);
+        return skipped(case, reason, Category::Unsupported);
     }
     let Some(source) = sources.get(case.phase) else {
-        return skipped(case, format!("no data supplied for phase {}", case.phase));
+        return skipped(
+            case,
+            format!("no data supplied for phase {}", case.phase),
+            Category::Unsupported,
+        );
     };
 
     let query = match &case.kind {
@@ -1332,11 +1379,13 @@ where
             step_ms,
         } => {
             if *step_ms <= 0 {
-                return CaseReport {
-                    case: label(case),
-                    status: Status::Failed,
-                    reason: Some("the range step must be positive".into()),
-                };
+                // The analyzer should have rejected this, so seeing it here means a
+                // caller built a query without one: still a semantic problem.
+                return failed(
+                    case,
+                    "the range step must be positive",
+                    Some(Category::Semantic),
+                );
             }
             Query::range(case.expression.clone(), *start_ms, *end_ms, *step_ms)
         }
@@ -1345,52 +1394,61 @@ where
     match execute(&query, source) {
         Ok(result) => {
             if case.expect_fail {
-                return CaseReport {
-                    case: label(case),
-                    status: Status::Failed,
-                    reason: Some("expected the query to fail, but it succeeded".into()),
-                };
+                return failed(case, "expected the query to fail, but it succeeded", None);
             }
             match compare(&result, case) {
-                Ok(()) => CaseReport {
-                    case: label(case),
-                    status: Status::Passed,
-                    reason: None,
-                },
-                Err(reason) => CaseReport {
-                    case: label(case),
-                    status: Status::Failed,
-                    reason: Some(reason),
-                },
+                Ok(()) => passed(case),
+                Err(reason) => failed(case, reason, None),
             }
         }
-        Err(error) if error.is_unsupported() => skipped(case, error.to_string()),
+        Err(error) if error.is_unsupported() => {
+            skipped(case, error.to_string(), Category::Unsupported)
+        }
         // A syntax the pinned parser cannot read is a parser gap, not a wrong
         // answer: counting it as a failure would overstate the semantic damage.
-        Err(Error::Parse(message)) => skipped(case, format!("promql-rs cannot parse: {message}")),
-        Err(error) => {
-            if case.expect_fail {
-                CaseReport {
-                    case: label(case),
-                    status: Status::Passed,
-                    reason: Some(format!("rejected as expected: {error}")),
-                }
-            } else {
-                CaseReport {
-                    case: label(case),
-                    status: Status::Failed,
-                    reason: Some(error.to_string()),
-                }
-            }
-        }
+        Err(Error::Parse(message)) => skipped(
+            case,
+            format!("promql-rs cannot parse: {message}"),
+            Category::Parse,
+        ),
+        Err(error) if case.expect_fail => CaseReport {
+            case: label(case),
+            status: Status::Passed,
+            reason: Some(format!("rejected as expected: {error}")),
+            category: None,
+        },
+        Err(error) => failed(
+            case,
+            error.to_string(),
+            Some(error.category()),
+        ),
     }
 }
 
-fn skipped(case: &TestCase, reason: String) -> CaseReport {
+fn passed(case: &TestCase) -> CaseReport {
+    CaseReport {
+        case: label(case),
+        status: Status::Passed,
+        reason: None,
+        category: None,
+    }
+}
+
+fn failed(case: &TestCase, reason: impl Into<String>, category: Option<Category>) -> CaseReport {
+    CaseReport {
+        case: label(case),
+        status: Status::Failed,
+        reason: Some(reason.into()),
+        category,
+    }
+}
+
+fn skipped(case: &TestCase, reason: String, category: Category) -> CaseReport {
     CaseReport {
         case: label(case),
         status: Status::Skipped,
         reason: Some(reason),
+        category: Some(category),
     }
 }
 
@@ -2033,11 +2091,13 @@ eval instant at 0m
                     case: "one".into(),
                     status: Status::Passed,
                     reason: None,
+                    category: None,
                 },
                 CaseReport {
                     case: "two".into(),
                     status: Status::Skipped,
                     reason: Some("unsupported".into()),
+                    category: Some(Category::Unsupported),
                 },
             ],
         }]);
@@ -2046,6 +2106,24 @@ eval instant at 0m
         assert_eq!(report.summary.skipped, 1);
         assert_eq!(report.summary.failed, 0);
         assert!(report.is_clean());
+        // The one non-passing case is an unsupported construct, not a wrong answer.
+        assert_eq!(report.count(Category::Unsupported), 1);
+        assert_eq!(report.categories.get("mismatch"), None);
+    }
+
+    #[test]
+    fn a_case_without_a_category_is_counted_as_a_mismatch() {
+        let report = ConformanceReport::new(vec![FileReport {
+            file: "a.test".into(),
+            cases: vec![CaseReport {
+                case: "line 1: up".into(),
+                status: Status::Failed,
+                reason: Some("expected 1, got 2".into()),
+                category: None,
+            }],
+        }]);
+        assert_eq!(report.categories.get("mismatch").copied(), Some(1));
+        assert_eq!(report.count(Category::Unsupported), 0);
     }
 
     #[test]
@@ -2056,6 +2134,7 @@ eval instant at 0m
                 case: "one".into(),
                 status: Status::Passed,
                 reason: None,
+                category: None,
             }],
         }]);
         let first = report.to_json().unwrap();
@@ -2073,6 +2152,7 @@ eval instant at 0m
                 case: "line 1: up".into(),
                 status: Status::Failed,
                 reason: Some("expected 1, got 2".into()),
+                category: None,
             }],
         }]);
         let markdown = report.to_markdown();

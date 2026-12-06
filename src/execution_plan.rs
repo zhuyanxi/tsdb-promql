@@ -159,7 +159,7 @@ impl TsdbScanExec {
         // emitted. Round-robin assigns by index alone, so it is the only scheme
         // this plan can honour without a counting pass.
         if partitions.strategy() != crate::partition::PartitionStrategy::RoundRobin {
-            return Err(Error::InvalidQuery(
+            return Err(Error::Semantic(
                 "TsdbScanExec supports round-robin partitioning only; contiguous partitioning \
                  needs a series count that a streaming scan does not have"
                     .into(),

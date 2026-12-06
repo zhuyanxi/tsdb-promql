@@ -48,14 +48,14 @@ fn collect_partition(plan: &TsdbScanExec, partition: usize) -> Result<Vec<Record
     let context = Arc::new(TaskContext::default());
     let stream: SendableRecordBatchStream = plan
         .execute(partition, context)
-        .map_err(|error| Error::InvalidQuery(error.to_string()))?;
+        .map_err(|error| Error::Semantic(error.to_string()))?;
     futures::executor::block_on(async move {
         let mut stream = stream;
         let mut batches = Vec::new();
         while let Some(item) = stream.next().await {
             match item {
                 Ok(batch) => batches.push(batch),
-                Err(error) => return Err(Error::InvalidQuery(error.to_string())),
+                Err(error) => return Err(Error::Semantic(error.to_string())),
             }
         }
         Ok(batches)

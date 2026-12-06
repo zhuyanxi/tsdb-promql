@@ -8,6 +8,13 @@ Do not edit by hand: the numbers come from the `.test` files under
 |---:|---:|---:|---:|
 | 71 | 0 | 7 | 78 |
 
+Non-passing cases by cause (`docs/baseline.md` §1.4):
+
+| Cause | Cases |
+|---|---:|
+| parse | 2 |
+| unsupported | 5 |
+
 ## `aggregation.test`
 
 | Case | Status | Reason |

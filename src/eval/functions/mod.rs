@@ -136,7 +136,7 @@ fn range_function<'a, S: SeriesSource<'a>>(
 ) -> Result<Value> {
     let (series, range_ms, _offset, reference) = evaluator.matrix_argument(call, ts)?;
     if range_ms <= 0 {
-        return Err(Error::InvalidQuery(format!(
+        return Err(Error::Semantic(format!(
             "{}() needs a positive range",
             call.func.name
         )));
@@ -358,7 +358,7 @@ fn over_time<'a, S: SeriesSource<'a>>(
     let (series, parameter) = match op {
         OverTime::Quantile => {
             let Some(parameter) = call.args.first() else {
-                return Err(Error::InvalidQuery(
+                return Err(Error::Semantic(
                     "quantile_over_time() takes a quantile argument".into(),
                 ));
             };
@@ -373,7 +373,7 @@ fn over_time<'a, S: SeriesSource<'a>>(
             };
             // The range vector is the second argument here.
             let Some(argument) = call.args.get(1) else {
-                return Err(Error::InvalidQuery(
+                return Err(Error::Semantic(
                     "quantile_over_time() needs a range vector".into(),
                 ));
             };
@@ -383,7 +383,7 @@ fn over_time<'a, S: SeriesSource<'a>>(
         }
         OverTime::PredictLinear => {
             let Some(parameter) = call.args.get(1) else {
-                return Err(Error::InvalidQuery(
+                return Err(Error::Semantic(
                     "predict_linear() takes a duration argument".into(),
                 ));
             };

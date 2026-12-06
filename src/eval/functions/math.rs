@@ -234,7 +234,7 @@ fn expect_arity(call: &FunctionCall, expected: usize) -> Result<Vec<&Expr>> {
 
 fn expect_arity_range(call: &FunctionCall, min: usize, max: usize) -> Result<Vec<&Expr>> {
     if call.args.len() < min || call.args.len() > max {
-        return Err(Error::InvalidQuery(format!(
+        return Err(Error::Semantic(format!(
             "{}() takes {} argument(s), got {}",
             call.func.name,
             if min == max {

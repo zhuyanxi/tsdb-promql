@@ -114,19 +114,19 @@ impl Query {
 
     fn validate(&self) -> Result<()> {
         if self.start_ms > self.end_ms {
-            return Err(Error::InvalidQuery(format!(
+            return Err(Error::Semantic(format!(
                 "query start {} is after its end {}",
                 self.start_ms, self.end_ms
             )));
         }
         if self.lookback_ms <= 0 {
-            return Err(Error::InvalidQuery(
+            return Err(Error::Semantic(
                 "lookback delta must be positive".into(),
             ));
         }
         if !self.is_instant() {
             if self.step_ms <= 0 {
-                return Err(Error::InvalidQuery("step must be positive".into()));
+                return Err(Error::Semantic("step must be positive".into()));
             }
             if self.steps() > MAX_RANGE_POINTS {
                 return Err(Error::Resource(format!(
@@ -231,7 +231,7 @@ pub fn execute<'a, S: SeriesSource<'a>>(query: &Query, source: &'a S) -> Result<
                 }
             }
             Value::Matrix(_) => {
-                return Err(Error::InvalidQuery(
+                return Err(Error::Semantic(
                     "invalid expression type \"range vector\" for range query, must be scalar or \
                      instant vector"
                         .into(),
@@ -261,7 +261,7 @@ fn ensure_unique(value: &Value) -> Result<()> {
             let mut seen = std::collections::HashSet::with_capacity(samples.len());
             for sample in samples {
                 if !seen.insert(sample.labels.to_string()) {
-                    return Err(Error::InvalidQuery(format!(
+                    return Err(Error::Semantic(format!(
                         "vector cannot contain metrics with the same labels: {}",
                         sample.labels
                     )));
@@ -273,7 +273,7 @@ fn ensure_unique(value: &Value) -> Result<()> {
             let mut seen = std::collections::HashSet::with_capacity(series.len());
             for item in series {
                 if !seen.insert(item.labels.to_string()) {
-                    return Err(Error::InvalidQuery(format!(
+                    return Err(Error::Semantic(format!(
                         "matrix cannot contain series with the same labels: {}",
                         item.labels
                     )));
@@ -323,7 +323,7 @@ mod tests {
         let query = Query::range("up", 10, 5, 1);
         assert!(matches!(
             query.validate().unwrap_err(),
-            Error::InvalidQuery(_)
+            Error::Semantic(_)
         ));
     }
 
@@ -332,7 +332,7 @@ mod tests {
         let query = Query::instant("up", 0).with_lookback(0);
         assert!(matches!(
             query.validate().unwrap_err(),
-            Error::InvalidQuery(_)
+            Error::Semantic(_)
         ));
     }
 }

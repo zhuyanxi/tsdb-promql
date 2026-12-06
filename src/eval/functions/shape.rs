@@ -47,7 +47,7 @@ fn absent<'a, S: SeriesSource<'a>>(
     ts: i64,
 ) -> Result<Value> {
     let Some(argument) = call.args.first() else {
-        return Err(Error::InvalidQuery(
+        return Err(Error::Semantic(
             "absent() takes one argument".into(),
         ));
     };
@@ -106,7 +106,7 @@ fn scalar<'a, S: SeriesSource<'a>>(
     ts: i64,
 ) -> Result<Value> {
     let Some(argument) = call.args.first() else {
-        return Err(Error::InvalidQuery("scalar() takes one argument".into()));
+        return Err(Error::Semantic("scalar() takes one argument".into()));
     };
     match evaluator.eval(argument, ts)? {
         Value::Scalar(value) => Ok(Value::Scalar(value)),
@@ -136,7 +136,7 @@ fn vector<'a, S: SeriesSource<'a>>(
     ts: i64,
 ) -> Result<Value> {
     let Some(argument) = call.args.first() else {
-        return Err(Error::InvalidQuery("vector() takes one argument".into()));
+        return Err(Error::Semantic("vector() takes one argument".into()));
     };
     match evaluator.eval(argument, ts)? {
         Value::Scalar(value) => Ok(Value::Vector(vec![InstantSample::float(
@@ -157,7 +157,7 @@ fn sort<'a, S: SeriesSource<'a>>(
     descending: bool,
 ) -> Result<Value> {
     let Some(argument) = call.args.first() else {
-        return Err(Error::InvalidQuery(format!(
+        return Err(Error::Semantic(format!(
             "{}() takes one argument",
             call.func.name
         )));

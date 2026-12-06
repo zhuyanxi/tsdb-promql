@@ -112,7 +112,7 @@ pub mod schema;
 pub mod source;
 pub mod value;
 
-pub use error::{Error, Result};
+pub use error::{Category, Error, Result};
 pub use execution_plan::{Projection, TsdbScanExec};
 pub use hints::{SelectHints, SelectKind, DEFAULT_LOOKBACK_MS};
 pub use matcher_adapter::{convert_matcher, matchers_from_selector, SelectorMatchers};

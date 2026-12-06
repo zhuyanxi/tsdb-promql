@@ -120,6 +120,14 @@ fn main() {
         println!("| `{name}` | **no** | - | - | - | {evals} not run ({}) |", short(reason));
     }
 
+    // ---- which stage refused, before which reason
+    println!("\n## Non-passing cases by cause\n");
+    println!("| Cause | Cases |");
+    println!("|---|---:|");
+    for (category, count) in &report.categories {
+        println!("| {category} | {count} |");
+    }
+
     // ---- where the gap is
     let skips = group_by_cause(&report, Status::Skipped);
     let failures = group_by_cause(&report, Status::Failed);

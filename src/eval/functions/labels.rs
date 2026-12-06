@@ -49,7 +49,7 @@ fn label_replace<'a, S: SeriesSource<'a>>(
     ts: i64,
 ) -> Result<Value> {
     if call.args.len() != 5 {
-        return Err(Error::InvalidQuery(format!(
+        return Err(Error::Semantic(format!(
             "label_replace() takes 5 arguments, got {}",
             call.args.len()
         )));
@@ -62,7 +62,7 @@ fn label_replace<'a, S: SeriesSource<'a>>(
     let pattern = string_argument(&call.args[4], "label_replace", "regex")?;
     // Fully anchored, like Prometheus: the whole value must match.
     let regex = Regex::new(&format!("^(?:{pattern})$")).map_err(|error| {
-        Error::InvalidQuery(format!("label_replace(): invalid regex {pattern:?}: {error}"))
+        Error::Semantic(format!("label_replace(): invalid regex {pattern:?}: {error}"))
     })?;
 
     let samples = vector_argument(evaluator, &call.args[0], ts, "label_replace")?;
@@ -91,7 +91,7 @@ fn label_join<'a, S: SeriesSource<'a>>(
     // Three arguments is legal: joining nothing yields the empty string, which
     // then deletes the destination label.
     if call.args.len() < 3 {
-        return Err(Error::InvalidQuery(format!(
+        return Err(Error::Semantic(format!(
             "label_join() takes at least 3 arguments, got {}",
             call.args.len()
         )));
@@ -155,7 +155,7 @@ fn valid_label_name(name: &str) -> bool {
 fn label_argument(argument: &Expr, function: &str, role: &str) -> Result<String> {
     let name = string_argument(argument, function, role)?;
     if !valid_label_name(&name) {
-        return Err(Error::InvalidQuery(format!(
+        return Err(Error::Semantic(format!(
             "{function}(): {name:?} is not a valid label name ({role})"
         )));
     }
@@ -171,7 +171,7 @@ fn string_argument(argument: &Expr, function: &str, role: &str) -> Result<String
     }
     match argument {
         Expr::StringLiteral(literal) => Ok(literal.value.clone()),
-        other => Err(Error::InvalidQuery(format!(
+        other => Err(Error::Semantic(format!(
             "{function}() needs a string literal as its {role}, got {}",
             super::super::type_of(other)
         ))),

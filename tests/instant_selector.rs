@@ -273,7 +273,7 @@ fn a_selector_that_matches_nothing_is_still_only_read_once() {
 fn a_matcher_that_only_matches_the_empty_string_is_an_error() {
     let (_dir, set) = fixtures::simple_set();
     let error = instant(&set, r#"{job=""}"#, TS).unwrap_err();
-    assert!(matches!(error, Error::InvalidQuery(_)), "{error}");
+    assert!(matches!(error, Error::Semantic(_)), "{error}");
 }
 
 #[test]
