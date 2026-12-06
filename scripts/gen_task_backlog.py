@@ -373,7 +373,9 @@ def render_markdown() -> str:
     add = out.append
     add("# tsdb-promql 任务清单（Jira 最佳实践）\n")
     add("> 生成方式：与 `docs/task-backlog.csv` 同源，改动请改生成器而不是手改表格。")
-    add("> 调研依据见 `docs/research-promql-engine.md`。\n")
+    add("> 调研依据见 `docs/research-promql-engine.md`。")
+    add("> **详细版（用户故事 / 验收标准 / 范围 / 依赖）见 `docs/task-stories.md`**，"
+        "同一批事项按执行顺序排列。\n")
 
     add("## 1. 怎么用这份清单\n")
     add("| 项 | 约定 |")

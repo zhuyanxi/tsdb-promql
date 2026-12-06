@@ -110,6 +110,7 @@ procedure.
 | `docs/compatibility.md` | the PromQL subset that works, the divergences inside it, what is refused, and the measured result against Prometheus' own suite |
 | `docs/conformance.md` | generated from the `.test` suite: pass / fail / skip per case |
 | `docs/research-promql-engine.md` | 从适配器走向独立编译器的深度调研：分层、决策、风险与里程碑 |
+| `docs/task-stories.md` | 71 个事项的详细用户故事：验收标准（Given–When–Then）、范围、依赖、Done 状态与执行顺序 |
 | `docs/task-backlog.md` | 11 个 Epic + 71 个事项，含验收标准、依赖与 Sprint 计划（`docs/task-backlog.csv` 可直接导入 Jira） |
 | `docs/parser-decision.md` | whether to replace the pinned parser with `prometheus-community/promql-rs`: what it is, what it costs, and the experiment that decides |
 | `docs/performance.md` | measured latency, concurrency, partition and batch-size effects, the high-cardinality curve, heap vs RSS, and what is not measured |
