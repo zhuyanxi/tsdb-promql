@@ -1,6 +1,6 @@
 # tsdb-promql 详细任务故事（Jira Story 模板）
 
-> 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md` 覆盖同一批 71 个事项（360 点），本文是详细版。改内容请改数据，不要手改本文。
+> 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
 **进度：3 / 71 个事项已完成（8 / 360 点）。**
