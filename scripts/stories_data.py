@@ -271,7 +271,7 @@ add(
     in_scope=["数字/时长字面量", "特殊浮点拼写", "原始文本保留"],
     out_scope=["时长表达式求值（TSDB-65）"],
     docs=["`docs/compatibility.md` §5.3"],
-    deps=["TSDB-17"], points=3, priority="Highest", sprint="S1",
+    deps=["TSDB-17"], points=3, priority="Highest", sprint="S1", done=True, commit="a6ab15a",
 )
 
 add(

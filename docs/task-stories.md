@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：4 / 71 个事项已完成（13 / 360 点）。**
+**进度：5 / 71 个事项已完成（16 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -43,7 +43,7 @@
 | 2 | TSDB-13 | Task | CI 边界守卫：禁止反向依赖 | Highest | 2 | S0 | TSDB-12 | ✅ |
 | 3 | TSDB-14 | Task | 统一错误分类与稳定错误码 | Highest | 3 | S0 | TSDB-12 | ✅ |
 | 4 | TSDB-17 | Story | 词法骨架与 token 集 | Highest | 5 | S1 | TSDB-14 | ✅ |
-| 5 | TSDB-18 | Story | 数字与时长字面量 | Highest | 3 | S1 | TSDB-17 | ⬜ |
+| 5 | TSDB-18 | Story | 数字与时长字面量 | Highest | 3 | S1 | TSDB-17 | ✅ |
 | 6 | TSDB-19 | Story | 字符串与转义（Go 语义） | Highest | 3 | S1 | TSDB-17 | ⬜ |
 | 7 | TSDB-20 | Story | 标签匹配器与 metric name 合成 | Highest | 3 | S1 | TSDB-17 | ⬜ |
 | 8 | TSDB-21 | Story | 表达式优先级与结合性 | Highest | 5 | S2 | TSDB-20 | ⬜ |
@@ -301,7 +301,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP2 | Highest | 3 | S1 | #TSDB-17 | ⬜ 未完成 |
+| Story | EP2 | Highest | 3 | S1 | #TSDB-17 | ✅ 已完成（`a6ab15a`） |
 
 #### 1. 用户故事
 
@@ -315,12 +315,12 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `20s500ms`，When 解析时长，Then 得到 20500ms
-- [ ] **正常流程**：Given `0x1f`，When 解析数字，Then 得到 31
-- [ ] **边界条件**：Given `Inf`/`NaN`/`-Inf`，When 解析数字，Then 得到对应浮点值
-- [ ] **边界条件**：Given `1e-9` 与 `.5`，When 解析数字，Then 均合法
-- [ ] **异常与权限**：Given `5x`，When 解析时长，Then 报错并指出未知单位
-- [ ] **非功能要求**：Given 时长表达式 flag 关闭，When 输入 `(1+2)m`，Then 报 parse 错误而非静默求值
+- [x] **正常流程**：Given `20s500ms`，When 解析时长，Then 得到 20500ms
+- [x] **正常流程**：Given `0x1f`，When 解析数字，Then 得到 31
+- [x] **边界条件**：Given `Inf`/`NaN`/`-Inf`，When 解析数字，Then 得到对应浮点值
+- [x] **边界条件**：Given `1e-9` 与 `.5`，When 解析数字，Then 均合法
+- [x] **异常与权限**：Given `5x`，When 解析时长，Then 报错并指出未知单位
+- [x] **非功能要求**：Given 时长表达式 flag 关闭，When 输入 `(1+2)m`，Then 报 parse 错误而非静默求值
 
 #### 4. 范围界定
 

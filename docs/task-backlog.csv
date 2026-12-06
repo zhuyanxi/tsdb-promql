@@ -85,7 +85,7 @@ As 查询引擎开发者, I want 正确解析 PromQL 的数字与时长写法，
 - 边界条件: Given `Inf`/`NaN`/`-Inf`，When 解析数字，Then 得到对应浮点值
 - 边界条件: Given `1e-9` 与 `.5`，When 解析数字，Then 均合法
 - 异常与权限: Given `5x`，When 解析时长，Then 报错并指出未知单位
-- 非功能要求: Given 时长表达式 flag 关闭，When 输入 `(1+2)m`，Then 报 parse 错误而非静默求值",Highest,3,EP2,EP2,S1,syntax,TSDB-17,Backlog
+- 非功能要求: Given 时长表达式 flag 关闭，When 输入 `(1+2)m`，Then 报 parse 错误而非静默求值",Highest,3,EP2,EP2,S1,"syntax,done",TSDB-17,Done
 ,Story,[TSDB-19] 字符串与转义（Go 语义）,,"语料里有 6 个 `expect fail` 用例依赖‘单引号必须被拒绝’，而旧解析器放过了它们，成为已知分歧之一（`docs/compatibility.md` §5.2）。
 
 As 查询引擎开发者, I want 按 Go 的规则解析双引号、反引号与转义序列，并拒绝单引号字符串, so that `label_replace` 的正则与替换串能拿到正确字节，行为与 Prometheus 一致.","- 正常流程: Given `""a\nb""`，When 解析字符串，Then 得到含换行的值
