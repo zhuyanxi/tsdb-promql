@@ -81,6 +81,39 @@ impl Token {
         matches!(self.kind, TokenKind::Keyword)
             && self.text.eq_ignore_ascii_case(word)
     }
+
+    /// This token's numeric value.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Semantic`] when the token is not a number, and [`Error::Parse`] when
+    /// its text does not parse — which can only happen for a token the lexer built by
+    /// hand, so callers see a clear message either way.
+    pub fn number(&self) -> Result<f64> {
+        self.expect_kind(TokenKind::Number, "a number")?;
+        literal::parse_number(&self.text)
+    }
+
+    /// This token's duration in milliseconds.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Semantic`] when the token is not a duration, and [`Error::Parse`] when
+    /// its text does not parse.
+    pub fn duration_ms(&self) -> Result<i64> {
+        self.expect_kind(TokenKind::Duration, "a duration")?;
+        literal::parse_duration(&self.text)
+    }
+
+    fn expect_kind(&self, kind: TokenKind, what: &str) -> Result<()> {
+        if self.kind == kind {
+            return Ok(());
+        }
+        Err(Error::Semantic(format!(
+            "expected {what} at {:?}, found {:?}",
+            self.span, self.text
+        )))
+    }
 }
 
 /// The token categories the lexer distinguishes.
@@ -156,6 +189,7 @@ pub enum TokenKind {
 }
 
 pub mod lexer;
+pub mod literal;
 
 /// A parse failure, with the position a caller needs to point at the query.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -307,6 +341,22 @@ mod tests {
 
         let placed = SyntaxError::at("unexpected token", Span::new(4, 9));
         assert_eq!(placed.to_string(), "unexpected token (at bytes 4..9)");
+    }
+
+    #[test]
+    fn a_token_carries_its_literal_value() {
+        let tokens = lexer::scan("5m 0x1f 2.5").expect("scan");
+        assert_eq!(tokens[0].duration_ms().unwrap(), 300_000);
+        assert_eq!(tokens[1].number().unwrap(), 31.0);
+        assert_eq!(tokens[2].number().unwrap(), 2.5);
+    }
+
+    #[test]
+    fn asking_a_token_for_the_wrong_literal_says_so() {
+        let tokens = lexer::scan("5m").expect("scan");
+        let error = tokens[0].number().unwrap_err();
+        assert_eq!(error.category(), crate::error::Category::Semantic, "{error}");
+        assert!(error.to_string().contains("expected a number"), "{error}");
     }
 
     #[test]
