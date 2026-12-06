@@ -244,7 +244,7 @@ add(
     in_scope=["token 类别表", "位置区间", "时长与数字的合并规则"],
     out_scope=["语法树构建（TSDB-21）", "语义校验"],
     docs=["`docs/research-promql-engine.md` §5.1", "上游 `promql/parser/lex.go`"],
-    deps=["TSDB-14"], points=5, priority="Highest", sprint="S1",
+    deps=["TSDB-14"], points=5, priority="Highest", sprint="S1", done=True, commit="fba8f68",
 )
 
 add(

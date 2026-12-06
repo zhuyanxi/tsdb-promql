@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：3 / 71 个事项已完成（8 / 360 点）。**
+**进度：4 / 71 个事项已完成（13 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -42,7 +42,7 @@
 | 1 | TSDB-12 | Task | 建立模块骨架与 feature 开关 | Highest | 3 | S0 | — | ✅ |
 | 2 | TSDB-13 | Task | CI 边界守卫：禁止反向依赖 | Highest | 2 | S0 | TSDB-12 | ✅ |
 | 3 | TSDB-14 | Task | 统一错误分类与稳定错误码 | Highest | 3 | S0 | TSDB-12 | ✅ |
-| 4 | TSDB-17 | Story | 词法骨架与 token 集 | Highest | 5 | S1 | TSDB-14 | ⬜ |
+| 4 | TSDB-17 | Story | 词法骨架与 token 集 | Highest | 5 | S1 | TSDB-14 | ✅ |
 | 5 | TSDB-18 | Story | 数字与时长字面量 | Highest | 3 | S1 | TSDB-17 | ⬜ |
 | 6 | TSDB-19 | Story | 字符串与转义（Go 语义） | Highest | 3 | S1 | TSDB-17 | ⬜ |
 | 7 | TSDB-20 | Story | 标签匹配器与 metric name 合成 | Highest | 3 | S1 | TSDB-17 | ⬜ |
@@ -259,7 +259,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP2 | Highest | 5 | S1 | #TSDB-14 | ⬜ 未完成 |
+| Story | EP2 | Highest | 5 | S1 | #TSDB-14 | ✅ 已完成（`fba8f68`） |
 
 #### 1. 用户故事
 
@@ -273,12 +273,12 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `rate(x[5m])`，When 词法分析，Then 得到标识符/括号/矩阵/时长的 token 序列
-- [ ] **正常流程**：Given `1h30m`，When 词法分析，Then 产出单个 DURATION token 而非三段
-- [ ] **边界条件**：Given UTF-8 指标名，When 词法分析，Then 按字节推进且位置不回退
-- [ ] **边界条件**：Given 8 位十六进制转义 `\xff`，When 词法分析，Then 保留字节值而非三字符文本
-- [ ] **异常与权限**：Given 非法字符 `?`，When 词法分析，Then 返回 `Span` 指向该字节
-- [ ] **非功能要求**：Given 1 KB 查询，When 词法分析，Then <20µs（单核）
+- [x] **正常流程**：Given `rate(x[5m])`，When 词法分析，Then 得到标识符/括号/矩阵/时长的 token 序列
+- [x] **正常流程**：Given `1h30m`，When 词法分析，Then 产出单个 DURATION token 而非三段
+- [x] **边界条件**：Given UTF-8 指标名，When 词法分析，Then 按字节推进且位置不回退
+- [x] **边界条件**：Given 8 位十六进制转义 `\xff`，When 词法分析，Then 保留字节值而非三字符文本
+- [x] **异常与权限**：Given 非法字符 `?`，When 词法分析，Then 返回 `Span` 指向该字节
+- [x] **非功能要求**：Given 1 KB 查询，When 词法分析，Then <20µs（单核）
 
 #### 4. 范围界定
 

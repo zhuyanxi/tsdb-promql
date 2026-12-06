@@ -77,7 +77,7 @@ As 查询引擎开发者, I want 把 PromQL 文本切分成带位置区间的 to
 - 边界条件: Given UTF-8 指标名，When 词法分析，Then 按字节推进且位置不回退
 - 边界条件: Given 8 位十六进制转义 `\xff`，When 词法分析，Then 保留字节值而非三字符文本
 - 异常与权限: Given 非法字符 `?`，When 词法分析，Then 返回 `Span` 指向该字节
-- 非功能要求: Given 1 KB 查询，When 词法分析，Then <20µs（单核）",Highest,5,EP2,EP2,S1,syntax,TSDB-14,Backlog
+- 非功能要求: Given 1 KB 查询，When 词法分析，Then <20µs（单核）",Highest,5,EP2,EP2,S1,"syntax,done",TSDB-14,Done
 ,Story,[TSDB-18] 数字与时长字面量,,"现有 `parse_duration` 曾因提前 `strip_suffix(""ms"")` 而把 `20s500ms` 解析失败，导致两个语料文件整体不可跑；这类 bug 只有在边界用例上才暴露。
 
 As 查询引擎开发者, I want 正确解析 PromQL 的数字与时长写法，包括复合时长与特殊浮点, so that `20s500ms`、`0x1f`、`Inf` 这类写法不会在解析阶段被误判.","- 正常流程: Given `20s500ms`，When 解析时长，Then 得到 20500ms
