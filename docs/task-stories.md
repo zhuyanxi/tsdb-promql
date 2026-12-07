@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：10 / 71 个事项已完成（37 / 360 点）。**
+**进度：11 / 71 个事项已完成（39 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -49,7 +49,7 @@
 | 8 | TSDB-21 | Story | 表达式优先级与结合性 | Highest | 5 | S2 | TSDB-20 | ✅ |
 | 9 | TSDB-22 | Story | 聚合、函数调用、子查询、@/offset 语法 | Highest | 5 | S2 | TSDB-21 | ✅ |
 | 10 | TSDB-24 | Task | 上游 parser 测试集对照 harness | Highest | 5 | S1 | TSDB-22 | ✅ |
-| 11 | TSDB-25 | Task | 语料 763 条表达式解析门禁 | Highest | 2 | S2 | TSDB-24 | ⬜ |
+| 11 | TSDB-25 | Task | 语料 763 条表达式解析门禁 | Highest | 2 | S2 | TSDB-24 | ✅ |
 | 12 | TSDB-27 | Story | 类型系统与样本种类 | Highest | 5 | S2 | TSDB-22 | ⬜ |
 | 13 | TSDB-28 | Story | 函数签名表（91 项） | Highest | 8 | S3 | TSDB-27 | ⬜ |
 | 14 | TSDB-29 | Story | 选择器物理时间区间 | Highest | 8 | S3 | TSDB-27 | ⬜ |
@@ -549,7 +549,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Task | EP2 | Highest | 2 | S2 | #TSDB-24 | ⬜ 未完成 |
+| Task | EP2 | Highest | 2 | S2 | #TSDB-24 | ✅ 已完成（`2d9755a`） |
 
 #### 1. 用户故事
 
@@ -563,11 +563,11 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given 763 条表达式，When 跑门禁，Then 成功率 ≥99% 才允许合并
-- [ ] **边界条件**：Given 新增失败表达式，When 门禁运行，Then 打印其位置与预期语法
-- [ ] **异常与权限**：Given 门禁文件缺失，When 运行，Then 明确报错而不是静默通过
-- [ ] **非功能要求**：Given 门禁运行，When CI 执行
-- [ ] **非功能要求**：Then 耗时 <10s
+- [x] **正常流程**：Given 763 条表达式，When 跑门禁，Then 成功率 ≥99% 才允许合并
+- [x] **边界条件**：Given 新增失败表达式，When 门禁运行，Then 打印其位置与预期语法
+- [x] **异常与权限**：Given 门禁文件缺失，When 运行，Then 明确报错而不是静默通过
+- [x] **非功能要求**：Given 门禁运行，When CI 执行
+- [x] **非功能要求**：Then 耗时 <10s
 
 #### 4. 范围界定
 

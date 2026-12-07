@@ -426,7 +426,7 @@ add(
     in_scope=["门禁脚本", "失败清单", "阈值配置"],
     out_scope=["修复全部失败（按 TSDB-22 等逐步推进）"],
     docs=["`docs/parser-decision.md` §6 第 2 步"],
-    deps=["TSDB-24"], points=2, priority="Highest", sprint="S2",
+    deps=["TSDB-24"], points=2, priority="Highest", sprint="S2", done=True, commit="2d9755a",
 )
 
 add(
