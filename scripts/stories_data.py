@@ -340,7 +340,7 @@ add(
     in_scope=["优先级表", "结合性", "一元运算符", "括号"],
     out_scope=["类型检查（TSDB-27）"],
     docs=["上游 `promql/parser/parse.go` 的 precedence 表"],
-    deps=["TSDB-20"], points=5, priority="Highest", sprint="S2",
+    deps=["TSDB-20"], points=5, priority="Highest", sprint="S2", done=True, commit="93bf865",
 )
 
 add(

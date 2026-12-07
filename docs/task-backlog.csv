@@ -108,7 +108,7 @@ As 查询引擎开发者, I want 按 Prometheus 的优先级表构建一元/二�
 - 边界条件: Given `a or b and c`，When 解析，Then `and` 结合更紧
 - 边界条件: Given `2^3^2`，When 解析，Then 右结合
 - 异常与权限: Given 缺少右操作数 `1+`，When 解析，Then 报错并指向末尾
-- 非功能要求: Given 深度 100 的嵌套，When 解析，Then 不栈溢出（显式深度上限）",Highest,5,EP2,EP2,S2,syntax,TSDB-20,Backlog
+- 非功能要求: Given 深度 100 的嵌套，When 解析，Then 不栈溢出（显式深度上限）",Highest,5,EP2,EP2,S2,"syntax,done",TSDB-20,Done
 ,Story,[TSDB-22] 聚合、函数调用、子查询、@/offset 语法,,"旧解析器在 `eval instant at ...` 与表达式同行、`@` 与 `offset` 顺序、subquery 步长这些写法上大量失败，是 930 个解析缺口的主要来源之一。
 
 As 查询引擎开发者, I want 解析 `sum by (x)`、`topk(5,v)`、`x[5m:1m]`、`@ 100`、`offset 5m` 及其组合, so that 语料里 308 个二元/子查询相关用例至少能进入分析阶段.","- 正常流程: Given `sum by (job) (rate(x[5m]))`，When 解析，Then 聚合节点带分组

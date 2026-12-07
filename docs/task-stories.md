@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：7 / 71 个事项已完成（22 / 360 点）。**
+**进度：8 / 71 个事项已完成（27 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -46,7 +46,7 @@
 | 5 | TSDB-18 | Story | 数字与时长字面量 | Highest | 3 | S1 | TSDB-17 | ✅ |
 | 6 | TSDB-19 | Story | 字符串与转义（Go 语义） | Highest | 3 | S1 | TSDB-17 | ✅ |
 | 7 | TSDB-20 | Story | 标签匹配器与 metric name 合成 | Highest | 3 | S1 | TSDB-17 | ✅ |
-| 8 | TSDB-21 | Story | 表达式优先级与结合性 | Highest | 5 | S2 | TSDB-20 | ⬜ |
+| 8 | TSDB-21 | Story | 表达式优先级与结合性 | Highest | 5 | S2 | TSDB-20 | ✅ |
 | 9 | TSDB-22 | Story | 聚合、函数调用、子查询、@/offset 语法 | Highest | 5 | S2 | TSDB-21 | ⬜ |
 | 10 | TSDB-24 | Task | 上游 parser 测试集对照 harness | Highest | 5 | S1 | TSDB-22 | ⬜ |
 | 11 | TSDB-25 | Task | 语料 763 条表达式解析门禁 | Highest | 2 | S2 | TSDB-24 | ⬜ |
@@ -423,7 +423,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP2 | Highest | 5 | S2 | #TSDB-20 | ⬜ 未完成 |
+| Story | EP2 | Highest | 5 | S2 | #TSDB-20 | ✅ 已完成（`93bf865`） |
 
 #### 1. 用户故事
 
@@ -437,12 +437,12 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `1+2*3`，When 解析，Then 树形为 `1+(2*3)`
-- [ ] **正常流程**：Given `-1^2`，When 解析，Then 一元负号作用于 `1^2`
-- [ ] **边界条件**：Given `a or b and c`，When 解析，Then `and` 结合更紧
-- [ ] **边界条件**：Given `2^3^2`，When 解析，Then 右结合
-- [ ] **异常与权限**：Given 缺少右操作数 `1+`，When 解析，Then 报错并指向末尾
-- [ ] **非功能要求**：Given 深度 100 的嵌套，When 解析，Then 不栈溢出（显式深度上限）
+- [x] **正常流程**：Given `1+2*3`，When 解析，Then 树形为 `1+(2*3)`
+- [x] **正常流程**：Given `-1^2`，When 解析，Then 一元负号作用于 `1^2`
+- [x] **边界条件**：Given `a or b and c`，When 解析，Then `and` 结合更紧
+- [x] **边界条件**：Given `2^3^2`，When 解析，Then 右结合
+- [x] **异常与权限**：Given 缺少右操作数 `1+`，When 解析，Then 报错并指向末尾
+- [x] **非功能要求**：Given 深度 100 的嵌套，When 解析，Then 不栈溢出（显式深度上限）
 
 #### 4. 范围界定
 
