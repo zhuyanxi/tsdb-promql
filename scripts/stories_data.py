@@ -407,7 +407,7 @@ add(
     in_scope=["fixture 格式", "对照脚本", "不一致分类"],
     out_scope=["引擎层一致性（TSDB-67 起）"],
     docs=["`docs/parser-decision.md` §6"],
-    deps=["TSDB-22"], points=5, priority="Highest", sprint="S1",
+    deps=["TSDB-22"], points=5, priority="Highest", sprint="S1", done=True, commit="2a8563a",
 )
 
 add(

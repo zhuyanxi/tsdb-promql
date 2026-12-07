@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：9 / 71 个事项已完成（32 / 360 点）。**
+**进度：10 / 71 个事项已完成（37 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -48,7 +48,7 @@
 | 7 | TSDB-20 | Story | 标签匹配器与 metric name 合成 | Highest | 3 | S1 | TSDB-17 | ✅ |
 | 8 | TSDB-21 | Story | 表达式优先级与结合性 | Highest | 5 | S2 | TSDB-20 | ✅ |
 | 9 | TSDB-22 | Story | 聚合、函数调用、子查询、@/offset 语法 | Highest | 5 | S2 | TSDB-21 | ✅ |
-| 10 | TSDB-24 | Task | 上游 parser 测试集对照 harness | Highest | 5 | S1 | TSDB-22 | ⬜ |
+| 10 | TSDB-24 | Task | 上游 parser 测试集对照 harness | Highest | 5 | S1 | TSDB-22 | ✅ |
 | 11 | TSDB-25 | Task | 语料 763 条表达式解析门禁 | Highest | 2 | S2 | TSDB-24 | ⬜ |
 | 12 | TSDB-27 | Story | 类型系统与样本种类 | Highest | 5 | S2 | TSDB-22 | ⬜ |
 | 13 | TSDB-28 | Story | 函数签名表（91 项） | Highest | 8 | S3 | TSDB-27 | ⬜ |
@@ -509,7 +509,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Task | EP2 | Highest | 5 | S1 | #TSDB-22 | ⬜ 未完成 |
+| Task | EP2 | Highest | 5 | S1 | #TSDB-22 | ✅ 已完成（`2a8563a`） |
 
 #### 1. 用户故事
 
@@ -523,11 +523,11 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given 上游测试集，When 运行对照，Then 输出通过/不一致清单
-- [ ] **正常流程**：Given 不一致条目，When 归类，Then 标注是哪一侧更严格
-- [ ] **边界条件**：Given 上游新增用例，When 同步，Then fixture 记录 commit 与文件哈希
-- [ ] **异常与权限**：Given fixture 损坏，When 加载，Then 报错并指出条目
-- [ ] **非功能要求**：Given 全量对照，When 运行，Then <5s 且不联网
+- [x] **正常流程**：Given 上游测试集，When 运行对照，Then 输出通过/不一致清单
+- [x] **正常流程**：Given 不一致条目，When 归类，Then 标注是哪一侧更严格
+- [x] **边界条件**：Given 上游新增用例，When 同步，Then fixture 记录 commit 与文件哈希
+- [x] **异常与权限**：Given fixture 损坏，When 加载，Then 报错并指出条目
+- [x] **非功能要求**：Given 全量对照，When 运行，Then <5s 且不联网
 
 #### 4. 范围界定
 

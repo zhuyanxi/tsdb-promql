@@ -131,7 +131,7 @@ As 查询引擎开发者, I want 把 Prometheus 的语法测试转成本地 fixt
 - 正常流程: Given 不一致条目，When 归类，Then 标注是哪一侧更严格
 - 边界条件: Given 上游新增用例，When 同步，Then fixture 记录 commit 与文件哈希
 - 异常与权限: Given fixture 损坏，When 加载，Then 报错并指出条目
-- 非功能要求: Given 全量对照，When 运行，Then <5s 且不联网",Highest,5,EP2,EP2,S1,syntax,TSDB-22,Backlog
+- 非功能要求: Given 全量对照，When 运行，Then <5s 且不联网",Highest,5,EP2,EP2,S1,"syntax,done",TSDB-22,Done
 ,Task,[TSDB-25] 语料 763 条表达式解析门禁,,"`target/parser-failures.txt` 由 conformance 示例自动导出，是现成的回归集；它对应 930 个语料用例，是当前最大的单点缺口。
 
 As 查询引擎开发者, I want 把当前解析失败的 763 条去重表达式作为 CI 门禁，要求 ≥99% 通过, so that 解析覆盖率的提升是可验证的，而不是凭感觉.","- 正常流程: Given 763 条表达式，When 跑门禁，Then 成功率 ≥99% 才允许合并
