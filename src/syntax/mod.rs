@@ -191,6 +191,10 @@ pub enum TokenKind {
     GreaterEqual,
     /// `<=`
     LessEqual,
+    /// `</` — trims the lower buckets of a histogram.
+    TrimLower,
+    /// `>/` — trims the upper buckets of a histogram.
+    TrimUpper,
     /// `=~`
     RegexpMatch,
     /// `!~`
@@ -342,14 +346,20 @@ mod tests {
     }
 
     #[test]
-    fn expressions_parse_and_calls_are_refused_with_their_ticket() {
-        // The grammar covers the operator subset; a function call is valid PromQL
-        // this build cannot read yet, so it is `Unsupported`, not a syntax error.
+    fn expressions_and_calls_parse_through_the_public_entry_point() {
         assert_eq!(parse("1 + 2 * 3").expect("parses").to_string(), "1 + 2 * 3");
+        assert_eq!(
+            parse("rate(x[5m])").expect("parses").to_string(),
+            "rate(x[5m])"
+        );
+        assert_eq!(
+            parse("sum by (job) (rate(x[5m]))").expect("parses").to_string(),
+            "sum by (job) (rate(x[5m]))"
+        );
 
-        let error = parse("rate(x[5m])").unwrap_err();
+        // Only the experimental selector modifiers are still refused.
+        let error = parse("x smoothed").unwrap_err();
         assert!(error.is_unsupported(), "{error}");
-        assert!(error.to_string().contains("TSDB-22"), "{error}");
     }
 
     #[test]

@@ -208,6 +208,11 @@ fn scan_operator(cursor: &mut Cursor<'_>) -> Option<TokenKind> {
     }
     let second = cursor.peek_at(1);
     let kind = match (first, second) {
+        // `</` and `>/` are the histogram trim operators, not a comparison followed by
+        // a division: without this they lex as two tokens and the parser reports a
+        // syntax error for valid PromQL.
+        ('<', Some('/')) => TokenKind::TrimLower,
+        ('>', Some('/')) => TokenKind::TrimUpper,
         ('=', Some('=')) => TokenKind::Equal,
         ('=', Some('~')) => TokenKind::RegexpMatch,
         ('=', _) => TokenKind::Assign,
@@ -228,6 +233,8 @@ fn scan_operator(cursor: &mut Cursor<'_>) -> Option<TokenKind> {
             | TokenKind::RegexpNotMatch
             | TokenKind::GreaterEqual
             | TokenKind::LessEqual
+            | TokenKind::TrimLower
+            | TokenKind::TrimUpper
     ) {
         cursor.bump();
     }

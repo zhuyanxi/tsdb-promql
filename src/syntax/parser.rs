@@ -25,10 +25,12 @@
 
 use crate::error::{Error, Result};
 use crate::syntax::expr::{
-    precedence, BinaryExpr, BinaryOp, Expr, ExprKind, UnaryExpr, UnaryOp,
+    precedence, AggregateExpr, AggregateOp, At, BinaryExpr, BinaryOp, Call, Cardinality, Expr,
+    ExprKind, Grouping, MatrixExpr, ModifiedExpr, SubqueryExpr, UnaryExpr, UnaryOp,
+    VectorMatching,
 };
 use crate::syntax::lexer;
-use crate::syntax::literal::parse_number;
+use crate::syntax::literal::{parse_duration, parse_number, parse_string};
 use crate::syntax::matcher::parse_selector;
 use crate::syntax::{Span, SyntaxError, Token, TokenKind};
 
@@ -89,6 +91,7 @@ impl<'t> Parser<'t> {
                 break;
             }
             self.next();
+            let (return_bool, matching) = self.binary_modifiers(op)?;
             // Right-associative operators recurse at their own level so a chain groups
             // to the right; left-associative ones bump by one so it groups to the left.
             let next_min = if op.is_right_associative() {
@@ -103,6 +106,8 @@ impl<'t> Parser<'t> {
                     op,
                     lhs: Box::new(lhs),
                     rhs: Box::new(rhs),
+                    return_bool,
+                    matching,
                 }),
                 span,
             );
@@ -135,92 +140,578 @@ impl<'t> Parser<'t> {
     }
 
     fn primary(&mut self) -> Result<Expr> {
-        let token = self
-            .peek()
-            .ok_or_else(|| Error::Parse("expected an expression, found the end of the query".into()))?;
+        let token = self.peek().ok_or_else(|| {
+            Error::Parse("expected an expression, found the end of the query".into())
+        })?;
 
-        match token.kind {
+        let base = match token.kind {
             TokenKind::Number => {
                 let token = self.next().expect("peeked");
                 let value = parse_number(&token.text)
                     .map_err(|error| SyntaxError::at(error.to_string(), token.span))?;
-                Ok(Expr::new(ExprKind::Number(value), token.span))
+                Expr::new(ExprKind::Number(value), token.span)
             }
-            TokenKind::String => Err(unsupported_at(
-                token,
-                "a bare string literal",
-                "TSDB-22",
-            )),
+            TokenKind::String => {
+                let token = self.next().expect("peeked");
+                let value = parse_string(&token.text)
+                    .map_err(|error| SyntaxError::at(error.to_string(), token.span))?;
+                Expr::new(ExprKind::String(value), token.span)
+            }
+            TokenKind::Duration => {
+                let token = self.next().expect("peeked");
+                let milliseconds = parse_duration(&token.text)
+                    .map_err(|error| SyntaxError::at(error.to_string(), token.span))?;
+                Expr::new(ExprKind::Duration(milliseconds), token.span)
+            }
             TokenKind::LeftParen => {
                 let open = self.next().expect("peeked");
                 let inner = self.expression(precedence::OR)?;
                 match self.peek().map(|token| token.kind) {
                     Some(TokenKind::RightParen) => {
                         let close = self.next().expect("peeked");
-                        Ok(Expr::new(
+                        Expr::new(
                             ExprKind::Paren(Box::new(inner)),
                             Span::new(open.span.start, close.span.end),
-                        ))
+                        )
                     }
-                    _ => Err(SyntaxError::at(
-                        "missing `)` for this `(`",
-                        open.span,
-                    )
-                    .into()),
+                    _ => return Err(missing_paren(open)),
                 }
             }
-            TokenKind::Keyword => Err(unsupported_at(token, "a keyword here", "TSDB-22")),
-            TokenKind::Identifier | TokenKind::LeftBrace => {
-                let start = self.index;
-                let (selector, consumed) = parse_selector(&self.tokens[start..])?;
-                let token = self.next().expect("peeked");
-                // Consume what the selector used; it does not know about this parser.
-                self.index = start + consumed;
-                let span = Span::new(token.span.start, self.tokens[self.index - 1].span.end);
-                let span = if consumed == 1 { token.span } else { span };
-                self.reject_unimplemented_suffix()?;
-                Ok(Expr::new(ExprKind::VectorSelector(selector), span))
+            TokenKind::Keyword => return Err(unsupported_at(token, "a keyword here", "TSDB-22")),
+            TokenKind::LeftBrace => self.selector_expression()?,
+            TokenKind::Identifier => {
+                if let Some(op) = AggregateOp::from_name(&token.text) {
+                    if self.starts_aggregation() {
+                        return self.aggregate(op);
+                    }
+                }
+                if self.peek_at(1).map(|token| token.kind) == Some(TokenKind::LeftParen) {
+                    self.call()?
+                } else {
+                    self.selector_expression()?
+                }
             }
-            _ => Err(SyntaxError::at(
-                format!("expected an expression, found {:?}", token.text),
-                token.span,
-            )
-            .into()),
+            _ => {
+                return Err(SyntaxError::at(
+                    format!("expected an expression, found {:?}", token.text),
+                    token.span,
+                )
+                .into())
+            }
+        };
+
+        self.postfix(base)
+    }
+
+    /// A selector, with the metric name already a matcher.
+    fn selector_expression(&mut self) -> Result<Expr> {
+        let start = self.index;
+        let (selector, consumed) = parse_selector(&self.tokens[start..])?;
+        let first = &self.tokens[start];
+        let span = if consumed == 1 {
+            first.span
+        } else {
+            Span::new(first.span.start, self.tokens[start + consumed - 1].span.end)
+        };
+        self.index = start + consumed;
+        Ok(Expr::new(ExprKind::VectorSelector(selector), span))
+    }
+
+    /// `name(arg, ...)`, including the zero-argument form.
+    fn call(&mut self) -> Result<Expr> {
+        let name = self.next().expect("peeked");
+        let open = self.next().expect("peeked");
+        let mut args = Vec::new();
+        if self.peek().map(|token| token.kind) == Some(TokenKind::RightParen) {
+            let close = self.next().expect("peeked");
+            return Ok(Expr::new(
+                ExprKind::Call(Call {
+                    func: name.text.clone(),
+                    args,
+                }),
+                Span::new(name.span.start, close.span.end),
+            ));
+        }
+        loop {
+            args.push(self.expression(precedence::OR)?);
+            match self.peek().map(|token| token.kind) {
+                Some(TokenKind::Comma) => {
+                    self.next();
+                }
+                Some(TokenKind::RightParen) => {
+                    let close = self.next().expect("peeked");
+                    return Ok(Expr::new(
+                        ExprKind::Call(Call {
+                            func: name.text.clone(),
+                            args,
+                        }),
+                        Span::new(name.span.start, close.span.end),
+                    ));
+                }
+                _ => return Err(missing_paren(open)),
+            }
         }
     }
 
-    /// Refuses the suffixes that belong to TSDB-22, by name.
-    ///
-    /// A generic "unexpected token" would be misleading: `rate(x[5m])` is valid PromQL
-    /// that this build cannot read yet, not a mistake by the caller.
-    fn reject_unimplemented_suffix(&self) -> Result<()> {
-        let Some(token) = self.peek() else {
-            return Ok(());
-        };
-        match token.kind {
-            TokenKind::LeftParen => Err(unsupported_at(token, "a function call", "TSDB-22")),
-            TokenKind::LeftBracket => Err(unsupported_at(token, "a range selector", "TSDB-22")),
-            TokenKind::At => Err(unsupported_at(token, "an `@` modifier", "TSDB-22")),
-            // `smoothed`, `anchored` and the `fill` modifiers extend a selector; they
-            // are TSDB-22's, and naming them keeps a valid query out of the syntax-error
-            // bucket.
-            TokenKind::Identifier => match token.text.to_ascii_lowercase().as_str() {
-                "smoothed" | "anchored" | "fill" | "fill_left" | "fill_right" => {
-                    Err(unsupported_at(token, "a selector modifier", "TSDB-22"))
-                }
-                _ => Ok(()),
-            },
-            TokenKind::Keyword => match token.text.to_ascii_lowercase().as_str() {
-                "offset" => Err(unsupported_at(token, "an `offset` modifier", "TSDB-22")),
-                "bool" => Err(unsupported_at(token, "a `bool` modifier", "TSDB-22")),
-                "by" | "without" => Err(unsupported_at(token, "an aggregation", "TSDB-22")),
-                "on" | "ignoring" | "group_left" | "group_right" => {
-                    Err(unsupported_at(token, "a vector-matching modifier", "TSDB-22"))
-                }
-                _ => Ok(()),
-            },
-            _ => Ok(()),
+    /// `sum by (a) (x)`, `sum(x) by (a)`, `topk(5, x)`.
+    fn aggregate(&mut self, op: AggregateOp) -> Result<Expr> {
+        let name = self.next().expect("peeked");
+        let grouping_before = self.grouping()?;
+        let open = self
+            .next()
+            .ok_or_else(|| missing_paren(name))?;
+        if open.kind != TokenKind::LeftParen {
+            return Err(unexpected(open, "`(` after the aggregation"));
         }
+
+        let mut param = None;
+        let mut expr;
+        if op.takes_parameter() {
+            param = Some(Box::new(self.expression(precedence::OR)?));
+            match self.peek().map(|token| token.kind) {
+                Some(TokenKind::Comma) => {
+                    self.next();
+                }
+                _ => {
+                    return Err(SyntaxError::at(
+                        format!(
+                            "{}() takes a parameter and an expression, separated by a comma",
+                            op.as_str()
+                        ),
+                        name.span,
+                    )
+                    .into())
+                }
+            }
+        }
+        expr = self.expression(precedence::OR)?;
+        // A second argument means the caller used a form this operator does not have.
+        if self.peek().map(|token| token.kind) == Some(TokenKind::Comma) {
+            return Err(SyntaxError::at(
+                format!("{}() takes {} argument(s)", op.as_str(), op.expected_arguments()),
+                name.span,
+            )
+            .into());
+        }
+        let close = match self.peek() {
+            Some(token) if token.kind == TokenKind::RightParen => self.next().expect("peeked"),
+            _ => return Err(missing_paren(open)),
+        };
+
+        let grouping_after = self.grouping()?;
+        let grouping = match (grouping_before.labels.is_empty(), grouping_after.labels.is_empty()) {
+            (false, false) => {
+                return Err(SyntaxError::at(
+                    "grouping specified twice: use `by`/`without` before or after the arguments",
+                    name.span,
+                )
+                .into())
+            }
+            (_, false) => grouping_after,
+            _ => grouping_before,
+        };
+        let _ = &mut expr;
+        Ok(Expr::new(
+            ExprKind::Aggregate(AggregateExpr {
+                op,
+                grouping,
+                param,
+                expr: Box::new(expr),
+            }),
+            Span::new(name.span.start, close.span.end),
+        ))
+    }
+
+    /// True when the aggregate name is followed by something an aggregation can take.
+    fn starts_aggregation(&self) -> bool {
+        match self.peek_at(1).map(|token| token.kind) {
+            Some(TokenKind::LeftParen) => true,
+            Some(TokenKind::Keyword) => self
+                .peek_at(1)
+                .map(|token| matches!(token.text.to_ascii_lowercase().as_str(), "by" | "without"))
+                .unwrap_or(false),
+            _ => false,
+        }
+    }
+
+    /// `by (a, b)` / `without (a, b)`, or the empty grouping when neither is present.
+    fn grouping(&mut self) -> Result<Grouping> {
+        let without = match self.peek() {
+            Some(token) if token.kind == TokenKind::Keyword => {
+                match token.text.to_ascii_lowercase().as_str() {
+                    "by" => false,
+                    "without" => true,
+                    _ => return Ok(Grouping::default()),
+                }
+            }
+            _ => return Ok(Grouping::default()),
+        };
+        let keyword = self.next().expect("peeked");
+        let open = match self.next() {
+            Some(token) if token.kind == TokenKind::LeftParen => token,
+            Some(token) => return Err(unexpected(token, "`(` after by/without")),
+            None => return Err(missing_paren(keyword)),
+        };
+        let labels = self.label_names()?;
+        match self.peek() {
+            Some(token) if token.kind == TokenKind::RightParen => {
+                self.next();
+            }
+            _ => return Err(missing_paren(open)),
+        }
+        Ok(Grouping { labels, without })
+    }
+
+    /// A comma-separated list of label names, up to the closing parenthesis.
+    fn label_names(&mut self) -> Result<Vec<String>> {
+        let mut labels = Vec::new();
+        if self.peek().map(|token| token.kind) == Some(TokenKind::RightParen) {
+            return Ok(labels);
+        }
+        loop {
+            let token = match self.next() {
+                Some(token) if token.kind == TokenKind::Identifier => token,
+                Some(token) => return Err(unexpected(token, "a label name")),
+                None => return Err(Error::Parse("expected a label name".into())),
+            };
+            labels.push(token.text.clone());
+            match self.peek().map(|token| token.kind) {
+                Some(TokenKind::Comma) => {
+                    self.next();
+                }
+                Some(TokenKind::RightParen) => return Ok(labels),
+                _ => {
+                    return Err(match self.peek() {
+                        Some(token) => unexpected(token, "`,` or `)`"),
+                        None => Error::Parse("expected `)`".into()),
+                    })
+                }
+            }
+        }
+    }
+
+    /// Postfix modifiers: `[range]`, `[range:step]`, `offset <duration>`, `@ <time>`.
+    fn postfix(&mut self, mut expr: Expr) -> Result<Expr> {
+        let mut offset_ms: Option<i64> = None;
+        let mut at: Option<At> = None;
+        let start = expr.span.start;
+        let mut end = expr.span.end;
+        while let Some(token) = self.peek() {
+            match token.kind {
+                TokenKind::LeftBracket => {
+                    let open = self.next().expect("peeked");
+                    let range_ms = self.duration("a range")?;
+                    if self.peek().map(|token| token.kind) == Some(TokenKind::Colon) {
+                        self.next();
+                        let step_ms = match self.peek().map(|token| token.kind) {
+                            Some(TokenKind::Duration) => Some(self.duration("a step")?),
+                            _ => None,
+                        };
+                        let close = self.close_bracket(open)?;
+                        end = close.span.end;
+                        expr = Expr::new(
+                            ExprKind::Subquery(SubqueryExpr {
+                                expr: Box::new(expr),
+                                range_ms,
+                                step_ms,
+                            }),
+                            Span::new(start, end),
+                        );
+                        continue;
+                    }
+                    if !matches!(self.peek().map(|token| token.kind), Some(TokenKind::RightBracket)) {
+                        // `[1h/2]`, `[30:10]` and friends are the duration-expression
+                        // extension; the flag is TSDB-65's.
+                        if let Some(token) = self.peek() {
+                            if matches!(
+                                token.kind,
+                                TokenKind::Plus
+                                    | TokenKind::Minus
+                                    | TokenKind::Star
+                                    | TokenKind::Slash
+                                    | TokenKind::Percent
+                                    | TokenKind::Caret
+                            ) {
+                                return Err(unsupported_at(
+                                    token,
+                                    "a duration expression",
+                                    "TSDB-65",
+                                ));
+                            }
+                        }
+                    }
+                    let close = self.close_bracket(open)?;
+                    if !matches!(expr.kind, ExprKind::VectorSelector(_)) {
+                        return Err(SyntaxError::at(
+                            "ranges are only allowed for vector selectors",
+                            open.span,
+                        )
+                        .into());
+                    }
+                    end = close.span.end;
+                    expr = Expr::new(
+                        ExprKind::Matrix(MatrixExpr {
+                            expr: Box::new(expr),
+                            range_ms,
+                        }),
+                        Span::new(start, end),
+                    );
+                }
+                TokenKind::Keyword if token.text.eq_ignore_ascii_case("offset") => {
+                    let keyword = self.next().expect("peeked");
+                    if offset_ms.is_some() {
+                        return Err(SyntaxError::at(
+                            "`offset` may only be given once",
+                            keyword.span,
+                        )
+                        .into());
+                    }
+                    let negative = match self.peek().map(|token| token.kind) {
+                        Some(TokenKind::Minus) => {
+                            self.next();
+                            true
+                        }
+                        Some(TokenKind::Plus) => {
+                            self.next();
+                            false
+                        }
+                        _ => false,
+                    };
+                    let value = self.duration("an offset")?;
+                    offset_ms = Some(if negative { -value } else { value });
+                }
+                // The experimental selector modifiers extend an expression, so they are
+                // recognised here and refused by name rather than as stray tokens.
+                TokenKind::Identifier
+                    if matches!(
+                        token.text.to_ascii_lowercase().as_str(),
+                        "smoothed" | "anchored" | "fill" | "fill_left" | "fill_right"
+                    ) =>
+                {
+                    return Err(unsupported_at(token, "a selector modifier", "TSDB-22"))
+                }
+                TokenKind::At => {
+                    let operator = self.next().expect("peeked");
+                    if at.is_some() {
+                        return Err(SyntaxError::at(
+                            "`@` may only be given once",
+                            operator.span,
+                        )
+                        .into());
+                    }
+                    at = Some(self.at_modifier()?);
+                }
+                _ => break,
+            }
+            end = self.tokens[self.index - 1].span.end;
+        }
+
+        if offset_ms.is_none() && at.is_none() {
+            return Ok(expr);
+        }
+        Ok(Expr::new(
+            ExprKind::Modified(ModifiedExpr {
+                expr: Box::new(expr),
+                offset_ms,
+                at,
+            }),
+            Span::new(start, end),
+        ))
+    }
+
+    /// `@ 100`, `@ start()`, `@ end()`.
+    fn at_modifier(&mut self) -> Result<At> {
+        let token = self
+            .peek()
+            .ok_or_else(|| Error::Parse("`@` needs a timestamp or start()/end()".into()))?;
+        let negative = match token.kind {
+            TokenKind::Minus => {
+                self.next();
+                true
+            }
+            _ => false,
+        };
+        let token = self
+            .peek()
+            .ok_or_else(|| Error::Parse("`@` needs a timestamp or start()/end()".into()))?;
+        if token.kind == TokenKind::Number {
+            let token = self.next().expect("peeked");
+            let seconds = parse_number(&token.text)
+                .map_err(|error| SyntaxError::at(error.to_string(), token.span))?;
+            if !seconds.is_finite() {
+                return Err(SyntaxError::at(
+                    "`@` needs a finite timestamp",
+                    token.span,
+                )
+                .into());
+            }
+            let milliseconds = (seconds * 1000.0).round() as i64;
+            return Ok(At::Absolute(if negative { -milliseconds } else { milliseconds }));
+        }
+        if token.kind == TokenKind::Duration {
+            // `@ 100s` and `@ 1m40s` are accepted, and mean the timestamp the duration
+            // spells; only a bare number is seconds.
+            let token = self.next().expect("peeked");
+            let milliseconds =
+                parse_duration(&token.text).map_err(|error| SyntaxError::at(error.to_string(), token.span))?;
+            return Ok(At::Absolute(if negative { -milliseconds } else { milliseconds }));
+        }
+        if token.kind == TokenKind::Identifier {
+            let name = token.text.to_ascii_lowercase();
+            if name == "start" || name == "end" {
+                let token = self.next().expect("peeked");
+                // `start`/`end` are used as functions here, so the parentheses must be
+                // there: `@ start` alone is not PromQL.
+                for expected in [TokenKind::LeftParen, TokenKind::RightParen] {
+                    match self.peek() {
+                        Some(next) if next.kind == expected => {
+                            self.next();
+                        }
+                        _ => {
+                            return Err(SyntaxError::at(
+                                format!("`@ {}()` needs empty parentheses", name),
+                                token.span,
+                            )
+                            .into())
+                        }
+                    }
+                }
+                return Ok(if name == "start" { At::Start } else { At::End });
+            }
+        }
+        Err(SyntaxError::at(
+            "`@` needs a timestamp or start()/end()",
+            token.span,
+        )
+        .into())
+    }
+
+    fn duration(&mut self, what: &str) -> Result<i64> {
+        match self.peek() {
+            Some(token) if token.kind == TokenKind::Duration => {
+                let token = self.next().expect("peeked");
+                parse_duration(&token.text)
+                    .map_err(|error| SyntaxError::at(error.to_string(), token.span).into())
+            }
+            // A bare number or an arithmetic expression where a duration belongs is the
+            // duration-expression extension (`promql-duration-expr`), which is TSDB-65's
+            // flag. Calling it a syntax error would make a valid-but-gated query look
+            // like a mistake by the caller.
+            Some(token)
+                if matches!(
+                    token.kind,
+                    TokenKind::Number
+                        | TokenKind::Identifier
+                        | TokenKind::LeftParen
+                        | TokenKind::Minus
+                ) =>
+            {
+                Err(unsupported_at(token, "a duration expression", "TSDB-65"))
+            }
+            Some(token) => Err(unexpected(token, what)),
+            None => Err(Error::Parse(format!("expected {what}"))),
+        }
+    }
+
+    fn close_bracket(&mut self, open: &Token) -> Result<&'t Token> {
+        match self.peek() {
+            Some(token) if token.kind == TokenKind::RightBracket => Ok(self.next().expect("peeked")),
+            _ => Err(SyntaxError::at("missing `]` for this `[`", open.span).into()),
+        }
+    }
+
+    fn peek_at(&self, ahead: usize) -> Option<&'t Token> {
+        self.tokens.get(self.index + ahead)
+    }
+
+    /// `bool`, `on(...)`, `ignoring(...)`, `group_left(...)`, `group_right(...)`.
+    ///
+    /// Upstream requires `bool` first, then the matching modifier; the order is not a
+    /// stylistic preference, it is the grammar.
+    fn binary_modifiers(&mut self, op: BinaryOp) -> Result<(bool, VectorMatching)> {
+        let mut matching = VectorMatching::one_to_one();
+        let mut return_bool = false;
+
+        if let Some(token) = self.peek() {
+            if token.kind == TokenKind::Keyword && token.text.eq_ignore_ascii_case("bool") {
+                if !matches!(
+                    op.precedence(),
+                    precedence::COMPARISON
+                ) {
+                    return Err(SyntaxError::at(
+                        "`bool` is only allowed on comparison operators",
+                        token.span,
+                    )
+                    .into());
+                }
+                self.next();
+                return_bool = true;
+            }
+        }
+
+        if let Some(token) = self.peek() {
+            if token.kind == TokenKind::Keyword {
+                match token.text.to_ascii_lowercase().as_str() {
+                    "on" | "ignoring" => {
+                        let keyword = self.next().expect("peeked");
+                        matching.on = keyword.text.eq_ignore_ascii_case("on");
+                        let open = match self.next() {
+                            Some(token) if token.kind == TokenKind::LeftParen => token,
+                            Some(token) => return Err(unexpected(token, "`(` after on/ignoring")),
+                            None => return Err(missing_paren(keyword)),
+                        };
+                        matching.labels = self.label_names()?;
+                        match self.peek() {
+                            Some(token) if token.kind == TokenKind::RightParen => {
+                                self.next();
+                            }
+                            _ => return Err(missing_paren(open)),
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        if let Some(token) = self.peek() {
+            if token.kind == TokenKind::Keyword {
+                match token.text.to_ascii_lowercase().as_str() {
+                    "group_left" | "group_right" => {
+                        let keyword = self.next().expect("peeked");
+                        matching.card = if keyword.text.eq_ignore_ascii_case("group_left") {
+                            Cardinality::OneToMany
+                        } else {
+                            Cardinality::ManyToOne
+                        };
+                        if self.peek().map(|token| token.kind) == Some(TokenKind::LeftParen) {
+                            let open = self.next().expect("peeked");
+                            matching.include = self.label_names()?;
+                            match self.peek() {
+                                Some(token) if token.kind == TokenKind::RightParen => {
+                                    self.next();
+                                }
+                                _ => return Err(missing_paren(open)),
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        // `fill(...)` comes after the group modifier, so it is checked once at the end.
+        if let Some(token) = self.peek() {
+            if token.kind == TokenKind::Identifier
+                && matches!(
+                    token.text.to_ascii_lowercase().as_str(),
+                    "fill" | "fill_left" | "fill_right"
+                )
+            {
+                return Err(unsupported_at(token, "a `fill` modifier", "TSDB-65"));
+            }
+        }
+
+        Ok((return_bool, matching))
     }
 
     fn peek_binary(&self) -> Option<(BinaryOp, u8)> {
@@ -238,6 +729,8 @@ impl<'t> Parser<'t> {
             TokenKind::Less => BinaryOp::Lss,
             TokenKind::GreaterEqual => BinaryOp::Gte,
             TokenKind::LessEqual => BinaryOp::Lte,
+            TokenKind::TrimLower => BinaryOp::TrimLower,
+            TokenKind::TrimUpper => BinaryOp::TrimUpper,
             TokenKind::Keyword => match token.text.to_ascii_lowercase().as_str() {
                 "and" => BinaryOp::And,
                 "or" => BinaryOp::Or,
@@ -287,6 +780,18 @@ impl<'t> Parser<'t> {
     }
 }
 
+fn unexpected(token: &Token, expected: &str) -> Error {
+    SyntaxError::at(
+        format!("expected {expected}, found {:?}", token.text),
+        token.span,
+    )
+    .into()
+}
+
+fn missing_paren(open: &Token) -> Error {
+    SyntaxError::at("missing `)` for this `(`", open.span).into()
+}
+
 fn unsupported_at(token: &Token, what: &str, ticket: &str) -> Error {
     Error::Unsupported(format!(
         "{what} at bytes {}..{} is not parsed yet (Jira {ticket})",
@@ -303,7 +808,7 @@ mod tests {
         parse(text).unwrap_or_else(|error| panic!("{text}: {error}"))
     }
 
-    fn error(text: &str) -> Error {
+    fn error_for(text: &str) -> Error {
         parse(text).expect_err(text)
     }
 
@@ -414,22 +919,22 @@ mod tests {
 
     #[test]
     fn a_missing_operand_points_at_the_end() {
-        let error = error("1+");
+        let error = error_for("1+");
         assert!(error.is_parse(), "{error}");
         assert!(error.to_string().contains("end of the query"), "{error}");
     }
 
     #[test]
     fn a_missing_closing_parenthesis_points_at_the_open_one() {
-        let error = error("(1 + 2");
+        let error = error_for("(1 + 2");
         assert!(error.is_parse(), "{error}");
         assert!(error.to_string().contains("missing `)`"), "{error}");
     }
 
     #[test]
     fn an_empty_query_is_a_parse_error() {
-        assert!(error("").is_parse());
-        assert!(error("   ").is_parse());
+        assert!(error_for("").is_parse());
+        assert!(error_for("   ").is_parse());
     }
 
     #[test]
@@ -438,23 +943,16 @@ mod tests {
         assert_eq!(parsed(&deep).to_string().chars().filter(|c| *c == '(').count(), 100);
 
         let too_deep = format!("{}1{}", "(".repeat(MAX_DEPTH + 5), ")".repeat(MAX_DEPTH + 5));
-        let error = error(&too_deep);
+        let error = error_for(&too_deep);
         assert!(error.is_parse(), "{error}");
         assert!(error.to_string().contains("nests deeper"), "{error}");
     }
 
     #[test]
-    fn unimplemented_constructs_are_unsupported_not_syntax_errors() {
-        // Valid PromQL this build cannot read yet: a skip, not a failure.
-        for text in [
-            "rate(x[5m])",
-            "x[5m]",
-            "sum by (job) (x)",
-            "x offset 5m",
-            "x @ 100",
-            "x > bool 1",
-            r#""abc""#,
-        ] {
+    fn only_the_experimental_selector_modifiers_are_still_unsupported() {
+        // Valid PromQL this build cannot read yet: a skip, not a failure. Everything
+        // else in the grammar now parses.
+        for text in ["x smoothed", "y anchored", "z fill 0", "w fill_left 1"] {
             let error = parse(text).expect_err(text);
             assert!(error.is_unsupported(), "{text}: {error}");
             assert!(error.to_string().contains("TSDB-22"), "{text}: {error}");
@@ -506,8 +1004,254 @@ mod tests {
     }
 
     #[test]
+    fn an_aggregation_keeps_its_grouping() {
+        let expr = parsed("sum by (job) (rate(x[5m]))");
+        assert_eq!(expr.to_string(), "sum by (job) (rate(x[5m]))");
+        let ExprKind::Aggregate(aggregate) = &expr.kind else {
+            panic!("expected an aggregate, got {expr:?}");
+        };
+        assert_eq!(aggregate.op, AggregateOp::Sum);
+        assert_eq!(aggregate.grouping.labels, vec!["job".to_string()]);
+        assert!(!aggregate.grouping.without);
+        assert!(aggregate.param.is_none());
+    }
+
+    #[test]
+    fn grouping_may_follow_the_arguments_and_means_the_same_thing() {
+        // The spans differ because the text does; the shape must not.
+        let before = parsed("sum by (job) (x)");
+        let after = parsed("sum(x) by (job)");
+        assert_eq!(before.to_string(), after.to_string());
+        let (ExprKind::Aggregate(a), ExprKind::Aggregate(b)) = (&before.kind, &after.kind) else {
+            panic!("expected aggregates");
+        };
+        assert_eq!(a.op, b.op);
+        assert_eq!(a.grouping, b.grouping);
+        assert_eq!(a.param, b.param);
+        assert_eq!(a.expr.to_string(), b.expr.to_string());
+    }
+
+    #[test]
+    fn without_and_empty_groupings_survive() {
+        let expr = parsed("sum without (instance, pod) (x)");
+        let ExprKind::Aggregate(aggregate) = &expr.kind else {
+            panic!("expected an aggregate, got {expr:?}");
+        };
+        assert!(aggregate.grouping.without);
+        assert_eq!(aggregate.grouping.labels, vec!["instance", "pod"]);
+
+        // `sum by () (x)` groups everything together; it is legal and means "no labels".
+        let expr = parsed("sum by () (x)");
+        let ExprKind::Aggregate(aggregate) = &expr.kind else {
+            panic!("expected an aggregate, got {expr:?}");
+        };
+        assert!(aggregate.grouping.labels.is_empty());
+    }
+
+    #[test]
+    fn an_aggregation_with_a_parameter_splits_its_arguments() {
+        let expr = parsed("topk(5, x)");
+        assert_eq!(expr.to_string(), "topk (5, x)");
+        let ExprKind::Aggregate(aggregate) = &expr.kind else {
+            panic!("expected an aggregate, got {expr:?}");
+        };
+        assert_eq!(aggregate.op, AggregateOp::Topk);
+        assert_eq!(aggregate.param.as_ref().expect("param").to_string(), "5");
+        assert_eq!(aggregate.expr.to_string(), "x");
+
+        // `quantile` and `count_values` have the same shape.
+        assert!(matches!(
+            parsed("quantile(0.9, x)").kind,
+            ExprKind::Aggregate(_)
+        ));
+        assert!(matches!(
+            parsed(r#"count_values("code", x)"#).kind,
+            ExprKind::Aggregate(_)
+        ));
+    }
+
+    #[test]
+    fn a_missing_parameter_separator_is_reported() {
+        // `topk(v, 5)` and `topk(5 v)` are both wrong, in different ways.
+        let error = error_for("topk(v)");
+        assert!(error.is_parse(), "{error}");
+        assert!(error.to_string().contains("parameter and an expression"), "{error}");
+
+        let error = error_for("sum(1, 2)");
+        assert!(error.is_parse(), "{error}");
+        assert!(error.to_string().contains("takes 1 argument"), "{error}");
+    }
+
+    #[test]
+    fn a_grouping_given_twice_is_refused() {
+        let error = error_for("sum by (a) (x) by (b)");
+        assert!(error.is_parse(), "{error}");
+        assert!(error.to_string().contains("grouping specified twice"), "{error}");
+    }
+
+    #[test]
+    fn a_zero_argument_call_is_a_call() {
+        let expr = parsed("time()");
+        assert_eq!(expr.to_string(), "time()");
+        let ExprKind::Call(call) = &expr.kind else {
+            panic!("expected a call, got {expr:?}");
+        };
+        assert_eq!(call.func, "time");
+        assert!(call.args.is_empty());
+    }
+
+    #[test]
+    fn arguments_are_separated_and_nested() {
+        let expr = parsed(r#"label_replace(up, "dst", "$1", "job", "(.*)")"#);
+        let ExprKind::Call(call) = &expr.kind else {
+            panic!("expected a call, got {expr:?}");
+        };
+        assert_eq!(call.args.len(), 5);
+        assert_eq!(call.args[1].to_string(), r#""dst""#);
+    }
+
+    #[test]
+    fn an_unknown_function_still_parses() {
+        // Whether the name exists is the semantic layer's question (TSDB-28); the
+        // parser's job is the shape. A wrong verdict here would be a parse error for a
+        // query Prometheus rejects as unknown — the corpus cares about the difference.
+        let expr = parsed("no_such_function(x)");
+        assert_eq!(expr.to_string(), "no_such_function(x)");
+    }
+
+    #[test]
+    fn a_range_selector_attaches_only_to_a_selector() {
+        assert_eq!(parsed("x[5m]").to_string(), "x[5m]");
+        let error = error_for("(x)[5m]");
+        assert!(error.is_parse(), "{error}");
+        assert!(error.to_string().contains("only allowed for vector selectors"), "{error}");
+    }
+
+    #[test]
+    fn a_subquery_may_wrap_any_expression() {
+        assert_eq!(parsed("x[5m:1m]").to_string(), "x[5m:1m]");
+        assert_eq!(parsed("x[5m:]").to_string(), "x[5m:]");
+        // A subquery over a call is what makes `rate(x[5m])[1h:5m]` legal.
+        assert_eq!(
+            parsed("rate(x[5m])[1h:5m]").to_string(),
+            "rate(x[5m])[1h:5m]"
+        );
+    }
+
+    #[test]
+    fn at_and_offset_are_recorded_regardless_of_order() {
+        let at_first = parsed("x @ 100 offset 5m");
+        let offset_first = parsed("x offset 5m @ 100");
+        assert_eq!(at_first, offset_first, "order must not change the tree");
+
+        assert_eq!(at_first.to_string(), "x offset 5m @ 100");
+        let ExprKind::Modified(modified) = &at_first.kind else {
+            panic!("expected a modified node, got {at_first:?}");
+        };
+        assert_eq!(modified.offset_ms, Some(300_000));
+        assert_eq!(modified.at, Some(At::Absolute(100_000)));
+    }
+
+    #[test]
+    fn start_and_end_mark_the_query_bounds() {
+        assert_eq!(parsed("x @ start()").to_string(), "x @ start()");
+        assert_eq!(parsed("x @ end()").to_string(), "x @ end()");
+        let error = error_for("x @ start");
+        assert!(error.to_string().contains("empty parentheses"), "{error}");
+    }
+
+    #[test]
+    fn a_negative_offset_looks_forward() {
+        let expr = parsed("x offset -5m");
+        let ExprKind::Modified(modified) = &expr.kind else {
+            panic!("expected a modified node, got {expr:?}");
+        };
+        assert_eq!(modified.offset_ms, Some(-300_000));
+        assert_eq!(expr.to_string(), "x offset -5m");
+    }
+
+    #[test]
+    fn a_modifier_may_only_be_given_once() {
+        for text in ["x offset 5m offset 1m", "x @ 1 @ 2"] {
+            let error = error_for(text);
+            assert!(error.is_parse(), "{text}: {error}");
+            assert!(error.to_string().contains("only be given once"), "{text}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_bool_modifier_turns_a_filter_into_a_value() {
+        let expr = parsed("x > bool 1");
+        let ExprKind::Binary(binary) = &expr.kind else {
+            panic!("expected a binary node, got {expr:?}");
+        };
+        assert!(binary.return_bool);
+        assert_eq!(binary.op, BinaryOp::Gtr);
+    }
+
+    #[test]
+    fn bool_is_refused_on_a_non_comparison() {
+        let error = error_for("x + bool 1");
+        assert!(error.is_parse(), "{error}");
+        assert!(error.to_string().contains("only allowed on comparison"), "{error}");
+    }
+
+    #[test]
+    fn vector_matching_modifiers_are_recorded() {
+        let expr = parsed("a / on(job) b");
+        let ExprKind::Binary(binary) = &expr.kind else {
+            panic!("expected a binary node, got {expr:?}");
+        };
+        assert!(binary.matching.on);
+        assert_eq!(binary.matching.labels, vec!["job".to_string()]);
+
+        let expr = parsed("a / ignoring(instance) group_left(code) b");
+        let ExprKind::Binary(binary) = &expr.kind else {
+            panic!("expected a binary node, got {expr:?}");
+        };
+        assert!(!binary.matching.on);
+        assert_eq!(binary.matching.labels, vec!["instance".to_string()]);
+        assert_eq!(binary.matching.card, Cardinality::OneToMany);
+        assert_eq!(binary.matching.include, vec!["code".to_string()]);
+    }
+
+    #[test]
+    fn a_group_modifier_without_parentheses_names_no_labels() {
+        let expr = parsed("a * group_right b");
+        let ExprKind::Binary(binary) = &expr.kind else {
+            panic!("expected a binary node, got {expr:?}");
+        };
+        assert_eq!(binary.matching.card, Cardinality::ManyToOne);
+        assert!(binary.matching.include.is_empty());
+    }
+
+    #[test]
+    fn a_duration_is_a_value_too() {
+        // `number_duration_literal` is an expression upstream, so this is a scalar.
+        // Durations print normalised, like upstream's `model.Duration.String()`:
+        // `60m` and `1h` are the same value and print the same way.
+        assert_eq!(
+            parsed("predict_linear(x[60m], 50m)").to_string(),
+            "predict_linear(x[1h], 50m)"
+        );
+        assert!(matches!(parsed("1 + 5m").kind, ExprKind::Binary(_)));
+    }
+
+    #[test]
+    fn the_histogram_trim_operators_are_comparisons() {
+        assert_eq!(parsed("cbh </ 13").to_string(), "cbh </ 13");
+        assert_eq!(parsed("cbh >/ 13").to_string(), "cbh >/ 13");
+        let expr = parsed("cbh </ 13");
+        let ExprKind::Binary(binary) = &expr.kind else {
+            panic!("expected a binary node, got {expr:?}");
+        };
+        assert_eq!(binary.op, BinaryOp::TrimLower);
+        assert_eq!(binary.op.precedence(), precedence::COMPARISON);
+    }
+
+    #[test]
     fn a_stray_token_after_the_expression_is_reported() {
-        let error = error("1 2");
+        let error = error_for("1 2");
         assert!(error.is_parse(), "{error}");
         assert!(error.to_string().contains("after the expression"), "{error}");
     }

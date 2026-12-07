@@ -311,9 +311,10 @@ add(
     ],
     edge=[
         "Given 空标签集 `{}`，When 解析，Then 报错（至少一个匹配器不能为空串）",
-        "Given 重复标签 `{a=\"1\",a=\"2\"}`，When 解析，Then 报错",
+        "Given 重复标签 `{handler=\"/a\",handler=\"/b\"}`，When 解析，Then **合法**（两个匹配器同时生效）—— 上游允许，语料有正例",
     ],
-    error=["Given 未闭合花括号，When 解析，Then 报错并指向起始位置"],
+    error=["Given 未闭合花括号，When 解析，Then 报错并指向起始位置",
+           "Given 标签名含 `:`，When 解析，Then 报错（冒号只属指标名）"],
     nfr=["Given 1,000 个匹配器，When 解析，Then 保持线性时间"],
     in_scope=["四种匹配运算符", "`__name__` 合成", "重复与空匹配器校验"],
     out_scope=["正则编译与锚定（TSDB-30）"],

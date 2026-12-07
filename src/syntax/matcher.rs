@@ -11,7 +11,6 @@
 //!
 //! * a selector with no matchers at all (`{}`) is rejected — there is nothing to
 //!   constrain, and Prometheus rejects it too;
-//! * a label name may appear once; `{a="1",a="2"}` is a contradiction, not a filter;
 //! * a label name may not contain `:`, which is legal in a *metric* name only;
 //! * a matcher value is decoded through `parse_string`, so escapes are handled once.
 //!
@@ -21,8 +20,6 @@
 //! layer (TSDB-30), which already owns the "matches the empty string" judgement for
 //! `tsdb-blockset` matchers. Splitting it this way is why `{job=""}` parses and is
 //! then refused with a semantic error, and the two layers are tested for it.
-
-use std::collections::HashSet;
 
 use crate::error::{Error, Result};
 use crate::syntax::literal::parse_string;
@@ -139,10 +136,6 @@ pub fn parse_selector(tokens: &[Token]) -> Result<(Selector, usize)> {
     };
 
     index += 1;
-    let mut seen: HashSet<&str> = HashSet::new();
-    if metric.is_some() {
-        seen.insert("__name__");
-    }
 
     // `{}` with no metric name has nothing to constrain; `api{}` is fine.
     if tokens.get(index).map(|token| token.kind) == Some(TokenKind::RightBrace) {
@@ -169,13 +162,6 @@ pub fn parse_selector(tokens: &[Token]) -> Result<(Selector, usize)> {
                     "label name {:?} is not valid: colons are only allowed in metric names",
                     name_token.text
                 ),
-                name_token.span,
-            )
-            .into());
-        }
-        if !seen.insert(name_token.text.as_str()) {
-            return Err(SyntaxError::at(
-                format!("label name {:?} appears more than once", name_token.text),
                 name_token.span,
             )
             .into());
@@ -322,16 +308,22 @@ mod tests {
     }
 
     #[test]
-    fn a_repeated_label_name_is_rejected() {
-        let error = error_for(r#"{a="1",a="2"}"#);
-        assert!(error.is_parse(), "{error}");
-        assert!(error.to_string().contains("\"a\" appears more than once"), "{error}");
+    fn a_repeated_label_name_is_legal_and_both_matchers_apply() {
+        // Prometheus evaluates `{handler="/foo", handler="/bar"}` as an ordinary
+        // selector; the two matchers simply both have to hold, which for distinct
+        // values means the selector matches nothing. Refusing it here was wrong, and
+        // the corpus has evals that depend on it.
+        let selector = parsed(r#"{handler="/foo", handler="/bar"}"#);
+        assert_eq!(selector.matchers.len(), 2);
+        assert_eq!(selector.matchers[0].value, "/foo");
+        assert_eq!(selector.matchers[1].value, "/bar");
     }
 
     #[test]
-    fn the_name_and_an_explicit_name_matcher_collide() {
-        let error = error_for(r#"api{__name__="other"}"#);
-        assert!(error.to_string().contains("more than once"), "{error}");
+    fn an_explicit_name_matcher_adds_to_the_metric_name() {
+        let selector = parsed(r#"api{__name__="other"}"#);
+        assert_eq!(selector.matchers.len(), 2);
+        assert_eq!(selector.metric_name(), Some("api"));
     }
 
     #[test]
