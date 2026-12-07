@@ -124,7 +124,7 @@ As 查询引擎开发者, I want 每个节点带字节区间，且一次解析�
 - 正常流程: Given 合法表达式，When 解析，Then 每个节点区间的并集覆盖全文
 - 边界条件: Given 多字节字符，When 报错，Then 位置按字节而非字符计
 - 异常与权限: Given 错误位置超出文本长度，When 校验，Then 截断到合法范围
-- 非功能要求: Given 100 条错误，When 返回，Then 内存 <100KB",High,3,EP2,EP2,S2,syntax,TSDB-22,Backlog
+- 非功能要求: Given 100 条错误，When 返回，Then 内存 <100KB",High,3,EP2,EP2,S2,"syntax,done",TSDB-22,Done
 ,Task,[TSDB-24] 上游 parser 测试集对照 harness,,"自研 parser 最大的风险是‘自认为对了’。上游 `promql/parser` 有现成的正反用例，转成 JSON 后可逐条比对并分类为‘我们宽松/我们拒绝’。
 
 As 查询引擎开发者, I want 把 Prometheus 的语法测试转成本地 fixture 并逐条比对, so that 语法覆盖率有外部基准，而不是只靠自家用例自我确认.","- 正常流程: Given 上游测试集，When 运行对照，Then 输出通过/不一致清单

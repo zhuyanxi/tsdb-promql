@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：11 / 71 个事项已完成（39 / 360 点）。**
+**进度：12 / 71 个事项已完成（42 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -76,7 +76,7 @@
 | 35 | TSDB-68 | Task | 报告分类升级 | Highest | 3 | backlog | TSDB-67 | ⬜ |
 | 36 | TSDB-70 | Task | 语料版本与 provenance | Highest | 2 | S2 | TSDB-67 | ⬜ |
 | 37 | TSDB-16 | Spike | 单 crate 模块 vs 多 crate 工作区（时间盒 2 天） | High | 2 | S0 | — | ⬜ |
-| 38 | TSDB-23 | Story | 位置区间与多错误恢复 | High | 3 | S2 | TSDB-22 | ⬜ |
+| 38 | TSDB-23 | Story | 位置区间与多错误恢复 | High | 3 | S2 | TSDB-22 | ✅ |
 | 39 | TSDB-36 | Story | 选择器剪枝与投影裁剪 | High | 5 | S5 | TSDB-35 | ⬜ |
 | 40 | TSDB-37 | Story | 步长网格折叠与常量折叠 | High | 5 | S5 | TSDB-35 | ⬜ |
 | 41 | TSDB-39 | Task | 计划渲染与快照测试 | High | 3 | S5 | TSDB-35 | ⬜ |
@@ -1618,7 +1618,7 @@ TSDB-14 已给出类别枚举与按类别聚合，报告需要把这套分类贯
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP2 | High | 3 | S2 | #TSDB-22 | ⬜ 未完成 |
+| Story | EP2 | High | 3 | S2 | #TSDB-22 | ✅ 已完成（`affa0e1`） |
 
 #### 1. 用户故事
 
@@ -1632,11 +1632,11 @@ TSDB-14 已给出类别枚举与按类别聚合，报告需要把这套分类贯
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `sum(x` 与 `1+` 两个错误，When 解析，Then 返回两条带位置的错误
-- [ ] **正常流程**：Given 合法表达式，When 解析，Then 每个节点区间的并集覆盖全文
-- [ ] **边界条件**：Given 多字节字符，When 报错，Then 位置按字节而非字符计
-- [ ] **异常与权限**：Given 错误位置超出文本长度，When 校验，Then 截断到合法范围
-- [ ] **非功能要求**：Given 100 条错误，When 返回，Then 内存 <100KB
+- [x] **正常流程**：Given `sum(x` 与 `1+` 两个错误，When 解析，Then 返回两条带位置的错误
+- [x] **正常流程**：Given 合法表达式，When 解析，Then 每个节点区间的并集覆盖全文
+- [x] **边界条件**：Given 多字节字符，When 报错，Then 位置按字节而非字符计
+- [x] **异常与权限**：Given 错误位置超出文本长度，When 校验，Then 截断到合法范围
+- [x] **非功能要求**：Given 100 条错误，When 返回，Then 内存 <100KB
 
 #### 4. 范围界定
 

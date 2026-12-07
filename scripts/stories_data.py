@@ -385,7 +385,7 @@ add(
     in_scope=["区间传播", "错误累积", "位置渲染"],
     out_scope=["错误修复建议"],
     docs=["`src/syntax/mod.rs` 的 `Span`"],
-    deps=["TSDB-22"], points=3, priority="High", sprint="S2",
+    deps=["TSDB-22"], points=3, priority="High", sprint="S2", done=True, commit="affa0e1",
 )
 
 add(
