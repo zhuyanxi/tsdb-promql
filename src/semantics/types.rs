@@ -487,22 +487,39 @@ mod tests {
 
     #[test]
     fn inferring_a_ten_thousand_node_tree_stays_under_a_millisecond() {
-        // A wide tree: one call with 10k arguments. Depth is two, so this measures the
-        // per-node cost rather than the recursion limit.
-        let text = format!("clamp({})", vec!["x"; 10_000].join(", "));
-        let expr = match parse(&text) {
-            Ok(expr) => expr,
-            // `clamp` takes three arguments; the point here is the traversal, so a
-            // rejected arity is fine as long as inference reached every argument.
-            Err(error) => panic!("parses: {error}"),
-        };
+        // A wide tree that actually gets walked: `label_join` is variadic with three
+        // fixed arguments, so ten thousand string arguments are all inferred and all
+        // type-checked. Depth is two, so this measures per-node cost, not the recursion
+        // limit.
+        //
+        // The first version of this test used `clamp(...)`, which takes exactly three
+        // arguments — the arity check returned before a single argument was visited, so
+        // it timed the short-circuit and proved nothing.
+        let mut arguments = vec![r#"x"#.to_string(), r#""a""#.to_string(), r#""b""#.to_string()];
+        arguments.extend(std::iter::repeat_n(r#""c""#.to_string(), 10_000));
+        let text = format!("label_join({})", arguments.join(", "));
+
+        let expr = parse(&text).expect("parses");
         let start = std::time::Instant::now();
-        let _ = infer(&expr, standard_signatures());
+        let ty = infer(&expr, standard_signatures()).expect("types");
         let elapsed = start.elapsed();
+
+        assert_eq!(ty, Type::vector());
         assert!(
             elapsed < std::time::Duration::from_millis(1),
             "10k nodes took {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn a_wide_call_does_not_recurse_per_argument() {
+        // The stack cost of a call is its argument *depth*, not its argument count.
+        let mut arguments = vec![r#"x"#.to_string(), r#""a""#.to_string(), r#""b""#.to_string()];
+        arguments.extend(std::iter::repeat_n(r#""c""#.to_string(), 30_000));
+        let text = format!("label_join({})", arguments.join(", "));
+        let expr = parse(&text).expect("parses");
+        // If this overflowed, the test process would abort rather than fail.
+        assert_eq!(infer(&expr, standard_signatures()).expect("types"), Type::vector());
     }
 
     #[test]
