@@ -220,12 +220,44 @@ fn infer_call(
         actual.push(infer_at(argument, signatures, depth)?.value);
     }
     signature.check_arguments(&call.func, &actual)?;
+    check_special_arguments(call)?;
     Ok(match signature.result {
         ValueType::Scalar => Type::scalar(),
         ValueType::InstantVector => Type::vector(),
         ValueType::RangeVector => Type::matrix(),
         ValueType::String => Type::string(),
     })
+}
+
+/// The argument rules that are about shape rather than type.
+///
+/// Only `info()` has one today, and upstream enforces it in `checkAST`: the optional
+/// second argument must be *label selectors*, not an arbitrary vector — `info(v, {a="b"} == 1)`
+/// is rejected because a computed vector has no labels it could add. Without this rule the
+/// signature alone accepts two expressions upstream refuses.
+fn check_special_arguments(call: &crate::syntax::expr::Call) -> Result<()> {
+    if !call.func.eq_ignore_ascii_case("info") || call.args.len() < 2 {
+        return Ok(());
+    }
+    let selector = match &call.args[1].kind {
+        ExprKind::VectorSelector(selector) => selector,
+        _ => {
+            return Err(type_error(
+                "info() takes label selectors as its second argument, not an expression",
+            ))
+        }
+    };
+    if selector.metric_name().is_some() {
+        return Err(type_error(
+            "info()'s second argument must be label selectors only, not a metric name",
+        ));
+    }
+    if selector.matchers.is_empty() {
+        return Err(type_error(
+            "info()'s second argument needs at least one label matcher",
+        ));
+    }
+    Ok(())
 }
 
 fn binary_type(
@@ -445,12 +477,23 @@ mod tests {
     }
 
     #[test]
-    fn a_function_the_table_does_not_know_yet_is_unsupported_not_wrong() {
-        // Until TSDB-28 fills the table, a missing name is a gap. Reporting it as a type
-        // error would turn "we have not described it" into "your query is wrong".
+    fn info_takes_label_selectors_not_expressions() {
+        // Upstream enforces this in `checkAST`; the signature alone cannot express it.
+        assert!(typed(r#"info(up, {data="x"})"#).is_ok());
+        let error = error_of(r#"info(up, {data="x"} == 1)"#);
+        assert!(error.to_string().contains("label selectors"), "{error}");
+        let error = error_of(r#"info(up, target_info{data="x"})"#);
+        assert!(error.to_string().contains("not a metric name"), "{error}");
+    }
+
+    #[test]
+    fn an_unknown_function_is_now_a_semantic_error() {
+        // TSDB-27 staged this as `Unsupported` while the table was incomplete: a missing
+        // name meant "not described yet". The table is complete now, so the same code
+        // path reports the verdict upstream's parser reaches — an unknown function.
         let error = error_of("no_such_function(x)");
-        assert!(error.is_unsupported(), "{error}");
-        assert!(error.to_string().contains("TSDB-28"), "{error}");
+        assert_eq!(error.category(), crate::error::Category::Semantic, "{error}");
+        assert!(error.to_string().contains("unknown function"), "{error}");
     }
 
     #[test]

@@ -484,7 +484,7 @@ add(
     normal=["Given 任一函数，When 查签名，Then 得到参数与返回类型", "Given `rate`，When 查丢名标记，Then 为 true"],
     edge=["Given 实验性函数，When 查签名，Then 标记为需 flag", "Given 直方图入参，When 查约束，Then 标明是否支持"],
     error=["Given 签名表缺项，When 编译，Then 失败（表长断言 91）"],
-    nfr=["Given 查表，When 运行，Then O(1) 且无分配"],
+    nfr=["Given 查表，When 运行，Then 二分查找 ≤7 次比较且无分配（91 项）"],
     in_scope=["91 条签名", "丢名标记", "实验性标记"],
     out_scope=["函数实现（EP5/EP8）"],
     docs=["上游 `promql/parser/functions.go`（2026-12-05 取得）"],
