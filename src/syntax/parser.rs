@@ -182,7 +182,10 @@ impl<'t> Parser<'t> {
             TokenKind::Identifier => {
                 if let Some(op) = AggregateOp::from_name(&token.text) {
                     if self.starts_aggregation() {
-                        return self.aggregate(op);
+                        // Falls through to `postfix`, because `sum(x)[5m:]` is a
+                        // subquery over an aggregation.
+                        let aggregate = self.aggregate(op)?;
+                        return self.postfix(aggregate);
                     }
                 }
                 if self.peek_at(1).map(|token| token.kind) == Some(TokenKind::LeftParen) {
@@ -370,14 +373,33 @@ impl<'t> Parser<'t> {
         }
         loop {
             let token = match self.next() {
-                Some(token) if token.kind == TokenKind::Identifier => token,
+                // Quoted label names (UTF-8 names, TSDB-22's lexer accepts them) and
+                // keywords (`sum without(and, by)` are names, not operators) are legal.
+                Some(token)
+                    if matches!(
+                        token.kind,
+                        TokenKind::Identifier | TokenKind::Keyword | TokenKind::String
+                    ) =>
+                {
+                    token
+                }
                 Some(token) => return Err(unexpected(token, "a label name")),
                 None => return Err(Error::Parse("expected a label name".into())),
             };
-            labels.push(token.text.clone());
+            let name = if token.kind == TokenKind::String {
+                parse_string(&token.text)
+                    .map_err(|error| SyntaxError::at(error.to_string(), token.span))?
+            } else {
+                token.text.clone()
+            };
+            labels.push(name);
             match self.peek().map(|token| token.kind) {
                 Some(TokenKind::Comma) => {
                     self.next();
+                    // A trailing comma before `)` is allowed.
+                    if self.peek().map(|token| token.kind) == Some(TokenKind::RightParen) {
+                        return Ok(labels);
+                    }
                 }
                 Some(TokenKind::RightParen) => return Ok(labels),
                 _ => {
@@ -401,6 +423,13 @@ impl<'t> Parser<'t> {
                 TokenKind::LeftBracket => {
                     let open = self.next().expect("peeked");
                     let range_ms = self.duration("a range")?;
+                    if matches!(expr.kind, ExprKind::Subquery(_)) {
+                        return Err(SyntaxError::at(
+                            "a subquery may not be nested directly in another subquery",
+                            open.span,
+                        )
+                        .into());
+                    }
                     if self.peek().map(|token| token.kind) == Some(TokenKind::Colon) {
                         self.next();
                         let step_ms = match self.peek().map(|token| token.kind) {
@@ -441,6 +470,13 @@ impl<'t> Parser<'t> {
                         }
                     }
                     let close = self.close_bracket(open)?;
+                    if matches!(expr.kind, ExprKind::Modified(_)) {
+                        return Err(SyntaxError::at(
+                            "a range must come before `offset`/`@`, not after: write `x[5m] offset 1m`",
+                            open.span,
+                        )
+                        .into());
+                    }
                     if !matches!(expr.kind, ExprKind::VectorSelector(_)) {
                         return Err(SyntaxError::at(
                             "ranges are only allowed for vector selectors",

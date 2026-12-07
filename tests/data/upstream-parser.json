@@ -1,0 +1,1507 @@
+{
+ "provenance": {
+  "repository": "https://github.com/prometheus/prometheus",
+  "path": "promql/parser/parse_test.go",
+  "commit": "ccdfcea89903f5966d3f6b73631f1b37f907dbeb",
+  "sha256": "97825d96ae8659f74ef6ba03fc04452708e2e9ca3a5a96e6b64070a6dd8eb630",
+  "generated_by": "scripts/gen_parser_fixture.py"
+ },
+ "cases": [
+  {
+   "input": "1",
+   "valid": true
+  },
+  {
+   "input": "+Inf",
+   "valid": true
+  },
+  {
+   "input": "-Inf",
+   "valid": true
+  },
+  {
+   "input": ".5",
+   "valid": true
+  },
+  {
+   "input": "5.",
+   "valid": true
+  },
+  {
+   "input": "123.4567",
+   "valid": true
+  },
+  {
+   "input": "5e-3",
+   "valid": true
+  },
+  {
+   "input": "5e3",
+   "valid": true
+  },
+  {
+   "input": "0xc",
+   "valid": true
+  },
+  {
+   "input": "0755",
+   "valid": true
+  },
+  {
+   "input": "+5.5e-3",
+   "valid": true
+  },
+  {
+   "input": "-0755",
+   "valid": true
+  },
+  {
+   "input": "1 + 1",
+   "valid": true
+  },
+  {
+   "input": "1 - 1",
+   "valid": true
+  },
+  {
+   "input": "1 * 1",
+   "valid": true
+  },
+  {
+   "input": "1 % 1",
+   "valid": true
+  },
+  {
+   "input": "1 / 1",
+   "valid": true
+  },
+  {
+   "input": "1 == bool 1",
+   "valid": true
+  },
+  {
+   "input": "1 != bool 1",
+   "valid": true
+  },
+  {
+   "input": "1 > bool 1",
+   "valid": true
+  },
+  {
+   "input": "1 >= bool 1",
+   "valid": true
+  },
+  {
+   "input": "1 < bool 1",
+   "valid": true
+  },
+  {
+   "input": "1 <= bool 1",
+   "valid": true
+  },
+  {
+   "input": "-1^2",
+   "valid": true
+  },
+  {
+   "input": "-1*2",
+   "valid": true
+  },
+  {
+   "input": "-1+2",
+   "valid": true
+  },
+  {
+   "input": "-1^-2",
+   "valid": true
+  },
+  {
+   "input": "+1 + -2 * 1",
+   "valid": true
+  },
+  {
+   "input": "1 + 2/(3*1)",
+   "valid": true
+  },
+  {
+   "input": "1 < bool 2 - 1 * 2",
+   "valid": true
+  },
+  {
+   "input": "-some_metric",
+   "valid": true
+  },
+  {
+   "input": "+some_metric",
+   "valid": true
+  },
+  {
+   "input": " +some_metric",
+   "valid": true
+  },
+  {
+   "input": " +{\"some_metric\"}",
+   "valid": true
+  },
+  {
+   "input": "# just a comment\n\n",
+   "valid": false
+  },
+  {
+   "input": "1+",
+   "valid": false
+  },
+  {
+   "input": ".",
+   "valid": false
+  },
+  {
+   "input": "2.5.",
+   "valid": false
+  },
+  {
+   "input": "100..4",
+   "valid": false
+  },
+  {
+   "input": "0deadbeef",
+   "valid": false
+  },
+  {
+   "input": "1 /",
+   "valid": false
+  },
+  {
+   "input": "*1",
+   "valid": false
+  },
+  {
+   "input": "(1))",
+   "valid": false
+  },
+  {
+   "input": "((1)",
+   "valid": false
+  },
+  {
+   "input": "999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+   "valid": false
+  },
+  {
+   "input": "(",
+   "valid": false
+  },
+  {
+   "input": "1 and 1",
+   "valid": false
+  },
+  {
+   "input": "1 == 1",
+   "valid": false
+  },
+  {
+   "input": "1 or 1",
+   "valid": false
+  },
+  {
+   "input": "1 unless 1",
+   "valid": false
+  },
+  {
+   "input": "1 !~ 1",
+   "valid": false
+  },
+  {
+   "input": "1 =~ 1",
+   "valid": false
+  },
+  {
+   "input": "-\"string\"",
+   "valid": false
+  },
+  {
+   "input": "-test[5m]",
+   "valid": false
+  },
+  {
+   "input": "*test",
+   "valid": false
+  },
+  {
+   "input": "@@",
+   "valid": false
+  },
+  {
+   "input": "1 offset 1d",
+   "valid": false
+  },
+  {
+   "input": "foo offset 1s offset 2s",
+   "valid": false
+  },
+  {
+   "input": "a - on(b) ignoring(c) d",
+   "valid": false
+  },
+  {
+   "input": "offset{step=\"1s\"}[5m]",
+   "valid": true
+  },
+  {
+   "input": "step{offset=\"1s\"}[5m]",
+   "valid": true
+  },
+  {
+   "input": "anchored{job=\"test\"}",
+   "valid": true
+  },
+  {
+   "input": "smoothed{job=\"test\"}",
+   "valid": true
+  },
+  {
+   "input": "foo * bar",
+   "valid": true
+  },
+  {
+   "input": "foo * sum",
+   "valid": true
+  },
+  {
+   "input": "foo == 1",
+   "valid": true
+  },
+  {
+   "input": "foo == bool 1",
+   "valid": true
+  },
+  {
+   "input": "2.5 / bar",
+   "valid": true
+  },
+  {
+   "input": "foo and bar",
+   "valid": true
+  },
+  {
+   "input": "foo or bar",
+   "valid": true
+  },
+  {
+   "input": "foo unless bar",
+   "valid": true
+  },
+  {
+   "input": "foo + bar or bla and blub",
+   "valid": true
+  },
+  {
+   "input": "foo and bar unless baz or qux",
+   "valid": true
+  },
+  {
+   "input": "bar + on(foo) bla / on(baz, buz) group_right(test) blub",
+   "valid": true
+  },
+  {
+   "input": "foo * on(test,blub) bar",
+   "valid": true
+  },
+  {
+   "input": "foo * on(test,blub) group_left bar",
+   "valid": true
+  },
+  {
+   "input": "foo and on(test,blub) bar",
+   "valid": true
+  },
+  {
+   "input": "foo and on() bar",
+   "valid": true
+  },
+  {
+   "input": "foo and ignoring(test,blub) bar",
+   "valid": true
+  },
+  {
+   "input": "foo and ignoring() bar",
+   "valid": true
+  },
+  {
+   "input": "foo unless on(bar) baz",
+   "valid": true
+  },
+  {
+   "input": "foo / on(test,blub) group_left(bar) bar",
+   "valid": true
+  },
+  {
+   "input": "foo / ignoring(test,blub) group_left(blub) bar",
+   "valid": true
+  },
+  {
+   "input": "foo / ignoring(test,blub) group_left(bar) bar",
+   "valid": true
+  },
+  {
+   "input": "foo - on(test,blub) group_right(bar,foo) bar",
+   "valid": true
+  },
+  {
+   "input": "foo - ignoring(test,blub) group_right(bar,foo) bar",
+   "valid": true
+  },
+  {
+   "input": "foo and 1",
+   "valid": false
+  },
+  {
+   "input": "1 and foo",
+   "valid": false
+  },
+  {
+   "input": "foo or 1",
+   "valid": false
+  },
+  {
+   "input": "1 or foo",
+   "valid": false
+  },
+  {
+   "input": "foo unless 1",
+   "valid": false
+  },
+  {
+   "input": "1 unless foo",
+   "valid": false
+  },
+  {
+   "input": "1 or on(bar) foo",
+   "valid": false
+  },
+  {
+   "input": "foo == on(bar) 10",
+   "valid": false
+  },
+  {
+   "input": "foo + group_left(baz) bar",
+   "valid": false
+  },
+  {
+   "input": "foo and on(bar) group_left(baz) bar",
+   "valid": false
+  },
+  {
+   "input": "foo and on(bar) group_right(baz) bar",
+   "valid": false
+  },
+  {
+   "input": "foo or on(bar) group_left(baz) bar",
+   "valid": false
+  },
+  {
+   "input": "foo or on(bar) group_right(baz) bar",
+   "valid": false
+  },
+  {
+   "input": "foo unless on(bar) group_left(baz) bar",
+   "valid": false
+  },
+  {
+   "input": "foo unless on(bar) group_right(baz) bar",
+   "valid": false
+  },
+  {
+   "input": "http_requests{group=\"production\"} + on(instance) group_left(job,instance) cpu_count{type=\"smp\"}",
+   "valid": false
+  },
+  {
+   "input": "foo + bool bar",
+   "valid": false
+  },
+  {
+   "input": "foo + bool 10",
+   "valid": false
+  },
+  {
+   "input": "foo and bool 10",
+   "valid": false
+  },
+  {
+   "input": "foo",
+   "valid": true
+  },
+  {
+   "input": "min",
+   "valid": true
+  },
+  {
+   "input": "foo offset 5m",
+   "valid": true
+  },
+  {
+   "input": "foo offset -7m",
+   "valid": true
+  },
+  {
+   "input": "foo offset +(5)",
+   "valid": true
+  },
+  {
+   "input": "foo offset -(5)",
+   "valid": true
+  },
+  {
+   "input": "foo offset (5)",
+   "valid": true
+  },
+  {
+   "input": "foo[(5s)]",
+   "valid": true
+  },
+  {
+   "input": "http_requests{group=\"production\"} + on(instance) group_left(job,instance) cpu_count{type=\"smp\"}",
+   "valid": false
+  },
+  {
+   "input": "foo OFFSET 1h30m",
+   "valid": true
+  },
+  {
+   "input": "foo OFFSET 1m30ms",
+   "valid": true
+  },
+  {
+   "input": "foo @ 1603774568",
+   "valid": true
+  },
+  {
+   "input": "foo @ -100",
+   "valid": true
+  },
+  {
+   "input": "foo @ .3",
+   "valid": true
+  },
+  {
+   "input": "foo @ 3.",
+   "valid": true
+  },
+  {
+   "input": "foo @ 3.33",
+   "valid": true
+  },
+  {
+   "input": "foo @ 3e2",
+   "valid": true
+  },
+  {
+   "input": "foo @ 3e-1",
+   "valid": true
+  },
+  {
+   "input": "foo @ 0xA",
+   "valid": true
+  },
+  {
+   "input": "foo @ -3.3e1",
+   "valid": true
+  },
+  {
+   "input": "foo @ +Inf",
+   "valid": false
+  },
+  {
+   "input": "foo @ -Inf",
+   "valid": false
+  },
+  {
+   "input": "foo @ NaN",
+   "valid": false
+  },
+  {
+   "input": "foo:bar{a=\"bc\"}",
+   "valid": true
+  },
+  {
+   "input": "{\"foo\"}",
+   "valid": true
+  },
+  {
+   "input": "{'foo\\'bar', 'a\\\\dos\\\\path'='boo\\\\urns'}",
+   "valid": true
+  },
+  {
+   "input": "{'foo\\'bar', `a\\dos\\path`=\"boo\"}",
+   "valid": true
+  },
+  {
+   "input": "{\"foo\", a=\"bc\"}",
+   "valid": true
+  },
+  {
+   "input": "foo{NaN='bc'}",
+   "valid": true
+  },
+  {
+   "input": "foo{bar='}'}",
+   "valid": true
+  },
+  {
+   "input": "foo{a=\"b\", foo!=\"bar\", test=~\"test\", bar!~\"baz\"}",
+   "valid": true
+  },
+  {
+   "input": "{a=\"b\", foo!=\"bar\", \"foo\", test=~\"test\", bar!~\"baz\"}",
+   "valid": true
+  },
+  {
+   "input": "foo{a=\"b\", foo!=\"bar\", test=~\"test\", bar!~\"baz\",}",
+   "valid": true
+  },
+  {
+   "input": "{__name__=~\"bar\", __name__!~\"baz\"}",
+   "valid": true
+  },
+  {
+   "input": "{__name__=\"bar\", __name__=\"baz\"}",
+   "valid": true
+  },
+  {
+   "input": "{\"bar\", __name__=\"baz\"}",
+   "valid": true
+  },
+  {
+   "input": "{",
+   "valid": false
+  },
+  {
+   "input": "}",
+   "valid": false
+  },
+  {
+   "input": "some{",
+   "valid": false
+  },
+  {
+   "input": "some}",
+   "valid": false
+  },
+  {
+   "input": "some_metric{a=b}",
+   "valid": false
+  },
+  {
+   "input": "some_metric{a:b=\"b\"}",
+   "valid": false
+  },
+  {
+   "input": "foo{a*\"b\"}",
+   "valid": false
+  },
+  {
+   "input": "foo{a>=\"b\"}",
+   "valid": false
+  },
+  {
+   "input": "some_metric{a=\"ÿ\"}",
+   "valid": false
+  },
+  {
+   "input": "foo{gibberish}",
+   "valid": false
+  },
+  {
+   "input": "foo{1}",
+   "valid": false
+  },
+  {
+   "input": "{}",
+   "valid": false
+  },
+  {
+   "input": "{x=\"\"}",
+   "valid": false
+  },
+  {
+   "input": "{x=~\".*\"}",
+   "valid": false
+  },
+  {
+   "input": "{x!~\".+\"}",
+   "valid": false
+  },
+  {
+   "input": "{x!=\"a\"}",
+   "valid": false
+  },
+  {
+   "input": "foo{__name__=\"bar\"}",
+   "valid": false
+  },
+  {
+   "input": "foo{__name__= =}",
+   "valid": false
+  },
+  {
+   "input": "foo{,}",
+   "valid": false
+  },
+  {
+   "input": "foo{__name__ == \"bar\"}",
+   "valid": false
+  },
+  {
+   "input": "foo{__name__=\"bar\" lol}",
+   "valid": false
+  },
+  {
+   "input": "foo{\"a\"=}",
+   "valid": false
+  },
+  {
+   "input": "foo{a=\"b\",c=~\"[a-z\"}",
+   "valid": false
+  },
+  {
+   "input": "test[1000ms]",
+   "valid": true
+  },
+  {
+   "input": "test[1001ms]",
+   "valid": true
+  },
+  {
+   "input": "test[1002ms]",
+   "valid": true
+  },
+  {
+   "input": "test[5s]",
+   "valid": true
+  },
+  {
+   "input": "test[5m]",
+   "valid": true
+  },
+  {
+   "input": "foo[5m30s]",
+   "valid": true
+  },
+  {
+   "input": "test[5h] OFFSET 5m",
+   "valid": true
+  },
+  {
+   "input": "test[5d] OFFSET 10s",
+   "valid": true
+  },
+  {
+   "input": "test[5w] offset 2w",
+   "valid": true
+  },
+  {
+   "input": "test{a=\"b\"}[5y] OFFSET 3d",
+   "valid": true
+  },
+  {
+   "input": "test{a=\"b\"}[5m] OFFSET 3600",
+   "valid": true
+  },
+  {
+   "input": "foo[3ms] @ 2.345",
+   "valid": true
+  },
+  {
+   "input": "foo[4s180ms] @ 2.345",
+   "valid": true
+  },
+  {
+   "input": "foo[4.18] @ 2.345",
+   "valid": true
+  },
+  {
+   "input": "foo[4s18ms] @ 2.345",
+   "valid": true
+  },
+  {
+   "input": "foo[4.018] @ 2.345",
+   "valid": true
+  },
+  {
+   "input": "test{a=\"b\"}[5y] @ 1603774699",
+   "valid": true
+  },
+  {
+   "input": "test[5]",
+   "valid": true
+  },
+  {
+   "input": "some_metric[5m] @ 1m",
+   "valid": true
+  },
+  {
+   "input": "foo[5mm]",
+   "valid": false
+  },
+  {
+   "input": "foo[5m1]",
+   "valid": false
+  },
+  {
+   "input": "foo[5m:1m1]",
+   "valid": false
+  },
+  {
+   "input": "foo[5y1hs]",
+   "valid": false
+  },
+  {
+   "input": "foo[5m1h]",
+   "valid": false
+  },
+  {
+   "input": "foo[5m1m]",
+   "valid": false
+  },
+  {
+   "input": "foo[0m]",
+   "valid": false
+  },
+  {
+   "input": "foo[\"5m\"]",
+   "valid": false
+  },
+  {
+   "input": "foo[]",
+   "valid": false
+  },
+  {
+   "input": "foo[-1]",
+   "valid": false
+  },
+  {
+   "input": "some_metric[5m] OFFSET 1mm",
+   "valid": false
+  },
+  {
+   "input": "some_metric[5m] OFFSET",
+   "valid": false
+  },
+  {
+   "input": "some_metric OFFSET 1m[5m]",
+   "valid": false
+  },
+  {
+   "input": "some_metric[5m] @",
+   "valid": false
+  },
+  {
+   "input": "some_metric @ 1234 [5m]",
+   "valid": false
+  },
+  {
+   "input": "some_metric @ start() [5m]",
+   "valid": false
+  },
+  {
+   "input": "some_metric @ end()[5m]",
+   "valid": false
+  },
+  {
+   "input": "some_metric offset step()[5m]",
+   "valid": false
+  },
+  {
+   "input": "(foo + bar)[5m]",
+   "valid": false
+  },
+  {
+   "input": "sum by (foo)(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "sum by (anchored)(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "sum by (smoothed)(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "sum by (\"foo bar\")({\"some.metric\"})",
+   "valid": true
+  },
+  {
+   "input": "sum by (\"foo)(some_metric{})",
+   "valid": false
+  },
+  {
+   "input": "sum by (\"foo\", bar, 'baz')({\"some.metric\"})",
+   "valid": true
+  },
+  {
+   "input": "avg by (foo)(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "max by (foo)(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "sum without (foo) (some_metric)",
+   "valid": true
+  },
+  {
+   "input": "sum (some_metric) without (foo)",
+   "valid": true
+  },
+  {
+   "input": "stddev(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "stdvar by (foo)(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "sum by ()(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "sum by (foo,bar,)(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "sum by (foo,)(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "topk(5, some_metric)",
+   "valid": true
+  },
+  {
+   "input": "count_values(\"value\", some_metric)",
+   "valid": true
+  },
+  {
+   "input": "sum without(and, by, avg, count, alert, annotations)(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "sum without(==)(some_metric)",
+   "valid": false
+  },
+  {
+   "input": "sum without(,)(some_metric)",
+   "valid": false
+  },
+  {
+   "input": "sum without(foo,,)(some_metric)",
+   "valid": false
+  },
+  {
+   "input": "sum some_metric by (test)",
+   "valid": false
+  },
+  {
+   "input": "sum (some_metric) by test",
+   "valid": false
+  },
+  {
+   "input": "sum () by (test)",
+   "valid": false
+  },
+  {
+   "input": "MIN keep_common (some_metric)",
+   "valid": false
+  },
+  {
+   "input": "MIN (some_metric) keep_common",
+   "valid": false
+  },
+  {
+   "input": "sum (some_metric) without (test) by (test)",
+   "valid": false
+  },
+  {
+   "input": "sum without (test) (some_metric) by (test)",
+   "valid": false
+  },
+  {
+   "input": "topk(some_metric)",
+   "valid": false
+  },
+  {
+   "input": "topk(some_metric,)",
+   "valid": false
+  },
+  {
+   "input": "topk(some_metric, other_metric)",
+   "valid": false
+  },
+  {
+   "input": "count_values(5, other_metric)",
+   "valid": false
+  },
+  {
+   "input": "rate(some_metric[5m]) @ 1234",
+   "valid": false
+  },
+  {
+   "input": "time()",
+   "valid": true
+  },
+  {
+   "input": "floor(some_metric{foo!=\"bar\"})",
+   "valid": true
+  },
+  {
+   "input": "rate(some_metric[5m])",
+   "valid": true
+  },
+  {
+   "input": "round(some_metric)",
+   "valid": true
+  },
+  {
+   "input": "round(some_metric, 5)",
+   "valid": true
+  },
+  {
+   "input": "floor()",
+   "valid": false
+  },
+  {
+   "input": "floor(some_metric, other_metric)",
+   "valid": false
+  },
+  {
+   "input": "floor(some_metric, 1)",
+   "valid": false
+  },
+  {
+   "input": "floor(1)",
+   "valid": false
+  },
+  {
+   "input": "hour(some_metric, some_metric, some_metric)",
+   "valid": false
+  },
+  {
+   "input": "time(some_metric)",
+   "valid": false
+  },
+  {
+   "input": "non_existent_function_far_bar()",
+   "valid": false
+  },
+  {
+   "input": "rate(some_metric)",
+   "valid": false
+  },
+  {
+   "input": "label_replace(a, `b`, `cÿ`, `d`, `.*`)",
+   "valid": false
+  },
+  {
+   "input": "*1",
+   "valid": false
+  },
+  {
+   "input": "-=",
+   "valid": false
+  },
+  {
+   "input": "++-++-+-+-<",
+   "valid": false
+  },
+  {
+   "input": "e-+=/(0)",
+   "valid": false
+  },
+  {
+   "input": "a>b()",
+   "valid": false
+  },
+  {
+   "input": "rate(avg)",
+   "valid": false
+  },
+  {
+   "input": "(",
+   "valid": false
+  },
+  {
+   "input": "sum(sum)",
+   "valid": true
+  },
+  {
+   "input": "a + sum",
+   "valid": true
+  },
+  {
+   "input": "\"double-quoted string \\\" with escaped quote\"",
+   "valid": true
+  },
+  {
+   "input": "'single-quoted string \\' with escaped quote'",
+   "valid": true
+  },
+  {
+   "input": "`backtick-quoted string`",
+   "valid": true
+  },
+  {
+   "input": "\"\\a\\b\\f\\n\\r\\t\\v\\\\\\\" - \\xFF\\377\\u1234\\U00010111\\U0001011111☺\"",
+   "valid": true
+  },
+  {
+   "input": "'\\a\\b\\f\\n\\r\\t\\v\\\\\\' - \\xFF\\377\\u1234\\U00010111\\U0001011111☺'",
+   "valid": true
+  },
+  {
+   "input": "`\\a\\b\\f\\n\\r\\t\\v\\\\\\\"\\' - \\xFF\\377\\u1234\\U00010111\\U0001011111☺`",
+   "valid": true
+  },
+  {
+   "input": "`\\``",
+   "valid": false
+  },
+  {
+   "input": "\"\\",
+   "valid": false
+  },
+  {
+   "input": "\"\\c\"",
+   "valid": false
+  },
+  {
+   "input": "\"\\x.\"",
+   "valid": false
+  },
+  {
+   "input": "foo{bar=\"baz\"}[",
+   "valid": false
+  },
+  {
+   "input": "foo{bar=\"baz\"}[10m:6s]",
+   "valid": true
+  },
+  {
+   "input": "foo{bar=\"baz\"}[10m5s:1h6ms]",
+   "valid": true
+  },
+  {
+   "input": "foo[10m:]",
+   "valid": true
+  },
+  {
+   "input": "min_over_time(rate(foo{bar=\"baz\"}[2s])[5m:5s])",
+   "valid": true
+  },
+  {
+   "input": "min_over_time(rate(foo{bar=\"baz\"}[2s])[5m:])[4m:3s]",
+   "valid": true
+  },
+  {
+   "input": "min_over_time(rate(foo{bar=\"baz\"}[2s])[5m:] offset 4m)[4m:3s]",
+   "valid": true
+  },
+  {
+   "input": "min_over_time(rate(foo{bar=\"baz\"}[2s])[5m:] @ 1603775091)[4m:3s]",
+   "valid": true
+  },
+  {
+   "input": "min_over_time(rate(foo{bar=\"baz\"}[2s])[5m:] @ -160377509)[4m:3s]",
+   "valid": true
+  },
+  {
+   "input": "sum without(and, by, avg, count, alert, annotations)(some_metric) [30m:10s]",
+   "valid": true
+  },
+  {
+   "input": "some_metric OFFSET 1m [10m:5s]",
+   "valid": true
+  },
+  {
+   "input": "some_metric @ 123 [10m:5s]",
+   "valid": true
+  },
+  {
+   "input": "some_metric @ 123 offset 1m [10m:5s]",
+   "valid": true
+  },
+  {
+   "input": "some_metric offset 1m @ 123 [10m:5s]",
+   "valid": true
+  },
+  {
+   "input": "some_metric[10m:5s] offset 1m @ 123",
+   "valid": true
+  },
+  {
+   "input": "(foo + bar{nm=\"val\"})[5m:]",
+   "valid": true
+  },
+  {
+   "input": "(foo + bar{nm=\"val\"})[5m:] offset 10m",
+   "valid": true
+  },
+  {
+   "input": "(foo + bar{nm=\"val\"} @ 1234)[5m:] @ 1603775019",
+   "valid": true
+  },
+  {
+   "input": "test[5d] OFFSET 10s [10m:5s]",
+   "valid": false
+  },
+  {
+   "input": "(foo + bar{nm=\"val\"})[5m:][10m:5s]",
+   "valid": false
+  },
+  {
+   "input": "rate(food[1m])[1h] offset 1h",
+   "valid": false
+  },
+  {
+   "input": "rate(food[1m])[1h] @ 100",
+   "valid": false
+  },
+  {
+   "input": "foo @ start()",
+   "valid": true
+  },
+  {
+   "input": "foo @ end()",
+   "valid": true
+  },
+  {
+   "input": "test[5y] @ start()",
+   "valid": true
+  },
+  {
+   "input": "test[5y] @ end()",
+   "valid": true
+  },
+  {
+   "input": "foo[10m:6s] @ start()",
+   "valid": true
+  },
+  {
+   "input": "foo[10m:6s] @ end()",
+   "valid": true
+  },
+  {
+   "input": "start()",
+   "valid": true
+  },
+  {
+   "input": "end()",
+   "valid": true
+  },
+  {
+   "input": "start",
+   "valid": true
+  },
+  {
+   "input": "end",
+   "valid": true
+  },
+  {
+   "input": "start{end=\"foo\"}",
+   "valid": true
+  },
+  {
+   "input": "end{start=\"foo\"}",
+   "valid": true
+  },
+  {
+   "input": "foo unless on(start) bar",
+   "valid": true
+  },
+  {
+   "input": "foo unless on(end) bar",
+   "valid": true
+  },
+  {
+   "input": "info(rate(http_request_counter_total{}[5m]))",
+   "valid": true
+  },
+  {
+   "input": "info(rate(http_request_counter_total{}[5m]), target_info{foo=\"bar\"})",
+   "valid": false
+  },
+  {
+   "input": "info(http_request_counter_total{namespace=\"zzz\"}, {foo=\"bar\", bar=\"baz\"})",
+   "valid": true
+  },
+  {
+   "input": "info(http_request_counter_total{namespace=\"zzz\"}, {})",
+   "valid": false
+  },
+  {
+   "input": "info(http_request_counter_total{namespace=\"zzz\"}, {data!=\"foo\"})",
+   "valid": true
+  },
+  {
+   "input": "info(http_request_counter_total{namespace=\"zzz\"}, {foo=\"bar\"} == 1)",
+   "valid": false
+  },
+  {
+   "input": "foo[11s+10s-5*2^2]",
+   "valid": true
+  },
+  {
+   "input": "foo[-(10s-5s)+20s]",
+   "valid": true
+  },
+  {
+   "input": "foo[-10s+15s]",
+   "valid": true
+  },
+  {
+   "input": "foo[step()]",
+   "valid": true
+  },
+  {
+   "input": "foo[  -  step  (  )  ]",
+   "valid": true
+  },
+  {
+   "input": "foo[   step  (  )  ]",
+   "valid": true
+  },
+  {
+   "input": "foo[-step()]",
+   "valid": true
+  },
+  {
+   "input": "foo offset step()",
+   "valid": true
+  },
+  {
+   "input": "foo offset -step()",
+   "valid": true
+  },
+  {
+   "input": "foo[max_of(step(),5s)]",
+   "valid": true
+  },
+  {
+   "input": "foo offset max_of(step(),5s)",
+   "valid": true
+  },
+  {
+   "input": "foo offset -min_of(5s,step()+8s)",
+   "valid": true
+  },
+  {
+   "input": "foo[range():step()]",
+   "valid": true
+  },
+  {
+   "input": "foo[step():]",
+   "valid": true
+  },
+  {
+   "input": "foo[range()]",
+   "valid": true
+  },
+  {
+   "input": "foo[2m/range()]",
+   "valid": true
+  },
+  {
+   "input": "foo[-range()]",
+   "valid": true
+  },
+  {
+   "input": "foo offset range()",
+   "valid": true
+  },
+  {
+   "input": "foo offset -range()",
+   "valid": true
+  },
+  {
+   "input": "foo[max_of(range(),5s)]",
+   "valid": true
+  },
+  {
+   "input": "foo[4s+4s:1s*2] offset (5s-8)",
+   "valid": true
+  },
+  {
+   "input": "foo offset 5s-8",
+   "valid": true
+  },
+  {
+   "input": "rate(foo[2m+2m])",
+   "valid": true
+  },
+  {
+   "input": "foo offset -1^1",
+   "valid": true
+  },
+  {
+   "input": "foo offset -(1^2)",
+   "valid": true
+  },
+  {
+   "input": "foo offset (-1^2)",
+   "valid": true
+  },
+  {
+   "input": "foo[-2^2]",
+   "valid": true
+  },
+  {
+   "input": "foo[0+-2^2]",
+   "valid": true
+  },
+  {
+   "input": "foo[step]",
+   "valid": false
+  },
+  {
+   "input": "foo[step()/0d]",
+   "valid": false
+  },
+  {
+   "input": "foo[5s/0d]",
+   "valid": false
+  },
+  {
+   "input": "foo offset (4d/0)",
+   "valid": false
+  },
+  {
+   "input": "foo[5s%0d]",
+   "valid": false
+  },
+  {
+   "input": "foo offset 9.5e10",
+   "valid": false
+  },
+  {
+   "input": "foo[9.5e10]",
+   "valid": false
+  },
+  {
+   "input": "(sum(foo))",
+   "valid": true
+  },
+  {
+   "input": "(sum(foo) )",
+   "valid": true
+  },
+  {
+   "input": "(sum(foo) by (bar))",
+   "valid": true
+  },
+  {
+   "input": "(sum by (bar) (foo))",
+   "valid": true
+  },
+  {
+   "input": "sum by (job)(rate(http_requests_total[30m]))",
+   "valid": true
+  },
+  {
+   "input": "sum(",
+   "valid": false
+  },
+  {
+   "input": "sum(rate(",
+   "valid": false
+  },
+  {
+   "input": "foo[5s x 5s]",
+   "valid": false
+  },
+  {
+   "input": "foo[5s s 5s]",
+   "valid": false
+  },
+  {
+   "input": "1[5m] smoothed",
+   "valid": false
+  },
+  {
+   "input": "1[5m] anchored",
+   "valid": false
+  },
+  {
+   "input": "metric{a=\"1\",b=~\"[a-z)(\"}",
+   "valid": false
+  },
+  {
+   "input": "{__name__=~\".*(bucket\",foo=\"bar\"}",
+   "valid": false
+  },
+  {
+   "input": "count by (__name__) ({foo=\"bar\",__name__=~\".*(bucket\"})",
+   "valid": false
+  },
+  {
+   "input": "metric{a=\"1\",b=~}",
+   "valid": false
+  },
+  {
+   "input": "metric{a=\"1\",b=}",
+   "valid": false
+  },
+  {
+   "input": "{a=\"1\",b=~}",
+   "valid": false
+  },
+  {
+   "input": "1[5m]",
+   "valid": false
+  },
+  {
+   "input": "\"\"[5m]",
+   "valid": false
+  },
+  {
+   "input": "a[5m][5m]",
+   "valid": false
+  },
+  {
+   "input": "unknown(1)",
+   "valid": false
+  },
+  {
+   "input": "unknown(a, b)",
+   "valid": false
+  },
+  {
+   "input": "unknown(1)[5m]",
+   "valid": false
+  },
+  {
+   "input": "sum()",
+   "valid": false
+  },
+  {
+   "input": "topk()",
+   "valid": false
+  },
+  {
+   "input": "topk(5, a, b)",
+   "valid": false
+  },
+  {
+   "input": "quantile(0.5)",
+   "valid": false
+  },
+  {
+   "input": "count_values(\"x\")",
+   "valid": false
+  },
+  {
+   "input": "sum()[5m]",
+   "valid": false
+  }
+ ]
+}

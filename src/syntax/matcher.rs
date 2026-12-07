@@ -153,7 +153,35 @@ pub fn parse_selector(tokens: &[Token]) -> Result<(Selector, usize)> {
         let name_token = tokens
             .get(index)
             .ok_or_else(|| unterminated(open))?;
-        if name_token.kind != TokenKind::Identifier {
+
+        // `{"some.metric"}` selects a metric whose name cannot be written bare: a string
+        // where a label name would go is shorthand for `__name__="…"`.
+        if name_token.kind == TokenKind::String {
+            let value = parse_string(&name_token.text).map_err(|error| {
+                SyntaxError::at(error.to_string(), name_token.span)
+            })?;
+            index += 1;
+            matchers.push(LabelMatcher {
+                name: "__name__".to_string(),
+                op: MatchOp::Equal,
+                value,
+            });
+            match tokens.get(index).map(|token| token.kind) {
+                Some(TokenKind::Comma) => {
+                    index += 1;
+                    if tokens.get(index).map(|token| token.kind) == Some(TokenKind::RightBrace) {
+                        return Ok((Selector { matchers }, index + 1));
+                    }
+                    continue;
+                }
+                Some(TokenKind::RightBrace) => return Ok((Selector { matchers }, index + 1)),
+                Some(_) => return Err(unexpected(&tokens[index], "`,` or `}`")),
+                None => return Err(unterminated(open)),
+            }
+        }
+
+        // Keywords are legal label names: `step{offset="1s"}`, `sum without(and, by)`.
+        if !matches!(name_token.kind, TokenKind::Identifier | TokenKind::Keyword) {
             return Err(unexpected(name_token, "a label name"));
         }
         if name_token.text.contains(':') {
@@ -201,11 +229,8 @@ pub fn parse_selector(tokens: &[Token]) -> Result<(Selector, usize)> {
                 // would report as "expected a label name" at the closing brace; naming
                 // it here is more direct.
                 if tokens.get(index).map(|token| token.kind) == Some(TokenKind::RightBrace) {
-                    return Err(SyntaxError::at(
-                        "a matcher list cannot end with a comma",
-                        tokens[index].span,
-                    )
-                    .into());
+                    // A trailing comma is allowed: upstream accepts `{a="b",}`.
+                    return Ok((Selector { matchers }, index + 1));
                 }
             }
             Some(TokenKind::RightBrace) => return Ok((Selector { matchers }, index + 1)),
@@ -334,9 +359,25 @@ mod tests {
     }
 
     #[test]
-    fn a_matcher_list_cannot_end_with_a_comma() {
-        let error = error_for(r#"{a="1",}"#);
-        assert!(error.to_string().contains("cannot end with a comma"), "{error}");
+    fn a_trailing_comma_is_allowed() {
+        // Upstream accepts `{a="1",}`; refusing it would reject valid queries.
+        let selector = parsed(r#"{a="1",}"#);
+        assert_eq!(selector.matchers.len(), 1);
+    }
+
+    #[test]
+    fn a_quoted_string_is_a_metric_name() {
+        // `{"some.metric"}` names a metric that cannot be written bare.
+        let selector = parsed(r#"{"some.metric"}"#);
+        assert_eq!(selector.metric_name(), Some("some.metric"));
+        assert_eq!(selector.matchers.len(), 1);
+    }
+
+    #[test]
+    fn a_keyword_is_a_legal_label_name() {
+        let selector = parsed(r#"step{offset="1s"}"#);
+        assert_eq!(selector.matchers.len(), 2);
+        assert_eq!(selector.matchers[1].name, "offset");
     }
 
     #[test]

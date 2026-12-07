@@ -296,8 +296,10 @@ fn scan_number_or_duration(cursor: &mut Cursor<'_>) -> Result<TokenKind> {
         return Ok(TokenKind::Number);
     } else {
         scan_digits(cursor);
-        // Fraction: `1.5`, but `5m` must not be eaten by the dot branch.
-        if cursor.peek() == Some('.') && cursor.peek_at(1).is_some_and(|c| c.is_ascii_digit()) {
+        // Fraction: `1.5`, and `5.` as well — Go's scanner accepts a trailing dot, and
+        // upstream's parser test has `5.` as a valid number. `5m` still lexes as a
+        // duration because the unit check below runs after this.
+        if cursor.peek() == Some('.') {
             cursor.bump();
             scan_digits(cursor);
         }
