@@ -37,8 +37,9 @@ jobs:
       - name: build (DataFusion backend only)
         run: cargo build --no-default-features --features backend-datafusion
 
-      # `--all-targets` includes tests/boundaries.rs, so the boundary guard runs
-      # here rather than in a step of its own: one gate, one failure mode.
+      # `--all-targets` includes the boundary guard (tests/boundaries.rs), the upstream
+      # parser comparison (tests/upstream_parser.rs) and the corpus parse gate
+      # (tests/corpus_parser_gate.rs): one command, every gate.
       - name: test (default features)
         run: cargo test --all-targets
 

@@ -524,7 +524,7 @@ impl<'t> Parser<'t> {
                         "smoothed" | "anchored" | "fill" | "fill_left" | "fill_right"
                     ) =>
                 {
-                    return Err(unsupported_at(token, "a selector modifier", "TSDB-22"))
+                    return Err(unsupported_at(token, "a selector modifier", "TSDB-65"))
                 }
                 TokenKind::At => {
                     let operator = self.next().expect("peeked");
@@ -991,7 +991,7 @@ mod tests {
         for text in ["x smoothed", "y anchored", "z fill 0", "w fill_left 1"] {
             let error = parse(text).expect_err(text);
             assert!(error.is_unsupported(), "{text}: {error}");
-            assert!(error.to_string().contains("TSDB-22"), "{text}: {error}");
+            assert!(error.to_string().contains("TSDB-65"), "{text}: {error}");
         }
     }
 
