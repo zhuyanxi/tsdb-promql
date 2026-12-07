@@ -469,7 +469,7 @@ add(
     in_scope=["类型枚举", "样本种类", "推导规则"],
     out_scope=["类型检查的错误消息润色"],
     docs=["`docs/research-promql-engine.md` §5.1"],
-    deps=["TSDB-22"], points=5, priority="Highest", sprint="S2",
+    deps=["TSDB-22"], points=5, priority="Highest", sprint="S2", done=True, commit="6747ec7",
 )
 
 add(

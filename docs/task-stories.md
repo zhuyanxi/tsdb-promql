@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：12 / 71 个事项已完成（42 / 360 点）。**
+**进度：13 / 71 个事项已完成（47 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -50,7 +50,7 @@
 | 9 | TSDB-22 | Story | 聚合、函数调用、子查询、@/offset 语法 | Highest | 5 | S2 | TSDB-21 | ✅ |
 | 10 | TSDB-24 | Task | 上游 parser 测试集对照 harness | Highest | 5 | S1 | TSDB-22 | ✅ |
 | 11 | TSDB-25 | Task | 语料 763 条表达式解析门禁 | Highest | 2 | S2 | TSDB-24 | ✅ |
-| 12 | TSDB-27 | Story | 类型系统与样本种类 | Highest | 5 | S2 | TSDB-22 | ⬜ |
+| 12 | TSDB-27 | Story | 类型系统与样本种类 | Highest | 5 | S2 | TSDB-22 | ✅ |
 | 13 | TSDB-28 | Story | 函数签名表（91 项） | Highest | 8 | S3 | TSDB-27 | ⬜ |
 | 14 | TSDB-29 | Story | 选择器物理时间区间 | Highest | 8 | S3 | TSDB-27 | ⬜ |
 | 15 | TSDB-30 | Story | 标签规则集中化 | Highest | 5 | S3 | TSDB-27 | ⬜ |
@@ -589,7 +589,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP3 | Highest | 5 | S2 | #TSDB-22 | ⬜ 未完成 |
+| Story | EP3 | Highest | 5 | S2 | #TSDB-22 | ✅ 已完成（`6747ec7`） |
 
 #### 1. 用户故事
 
@@ -603,12 +603,12 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `sum(x)`，When 推导类型，Then vector
-- [ ] **正常流程**：Given `x[5m]`，When 推导，Then matrix
-- [ ] **边界条件**：Given `scalar(x)`，When 推导，Then scalar；而 `scalar(x[5m:1m])` 是**类型错误**（matrix 不是 instant vector）
-- [ ] **边界条件**：Given 直方图样本，When 取种类，Then int/float histogram
-- [ ] **异常与权限**：Given 未知节点，When 推导，Then 返回 Semantic 错误而不是 panic
-- [ ] **非功能要求**：Given 10k 节点树，When 推导，Then <1ms
+- [x] **正常流程**：Given `sum(x)`，When 推导类型，Then vector
+- [x] **正常流程**：Given `x[5m]`，When 推导，Then matrix
+- [x] **边界条件**：Given `scalar(x)`，When 推导，Then scalar；而 `scalar(x[5m:1m])` 是**类型错误**（matrix 不是 instant vector）
+- [x] **边界条件**：Given 直方图样本，When 取种类，Then int/float histogram
+- [x] **异常与权限**：Given 未知节点，When 推导，Then 返回 Semantic 错误而不是 panic
+- [x] **非功能要求**：Given 10k 节点树，When 推导，Then <1ms
 
 #### 4. 范围界定
 

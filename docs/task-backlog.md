@@ -4,7 +4,7 @@
 > 调研依据见 `docs/research-promql-engine.md`。
 > **详细版（用户故事 / 四类验收标准 / 范围 / 依赖）见 `docs/task-stories.md`**，本文是汇总视图与 Jira 导入源。
 
-**进度：12 / 71 个事项已完成（42 / 360 点）。**
+**进度：13 / 71 个事项已完成（47 / 360 点）。**
 
 ## 1. 怎么用这份清单
 
@@ -40,7 +40,7 @@
 |---|---|---|---|---|---:|---:|---:|
 | EP1 | Foundations: boundaries, CI guardrails, error taxonomy | `foundation` | 把项目从单 crate 适配器改成分层编译器，并用 CI 机械守住依赖方向。 | 三种配置可编译；边界守卫与错误分类在 CI 中生效。 | 5 | 13 | 3 |
 | EP2 | Syntax front-end: lexer, parser, AST | `syntax` | 自研词法/语法与 AST，覆盖 Prometheus 3.x 语法，含位置与错误恢复。 | 763 条语料表达式解析 ≥99%；上游 parser 测试集通过。 | 10 | 37 | 9 |
-| EP3 | Semantics: types, labels, time ranges | `semantics` | 把散落在求值器里的语义规则收进独立阶段：类型、标签、时间、签名。 | 规则表逐条有测试；语义错误与解析错误可区分。 | 7 | 41 | 0 |
+| EP3 | Semantics: types, labels, time ranges | `semantics` | 把散落在求值器里的语义规则收进独立阶段：类型、标签、时间、签名。 | 规则表逐条有测试；语义错误与解析错误可区分。 | 7 | 41 | 1 |
 | EP4 | Logical plan and optimizer | `plan` | 定义时间感知的逻辑 IR，并做选择器剪枝、折叠与安全下推。 | 计划渲染稳定；快照测试守护每一次优化改动。 | 6 | 34 | 0 |
 | EP5 | Native runtime: vectorized operators | `runtime` | 不依赖 DataFusion 的向量化执行：扫描、窗口、外推、函数、聚合、二元算子。 | 语料通过数不低于现有 433；20k 序列 instant ≤30ms。 | 11 | 71 | 0 |
 | EP6 | DataFusion backend (optional) | `backend-datafusion` | 把同一逻辑 IR 降为 ExecutionPlan，复用 DF 的关系优化、并行与内存池。 | 两后端同语料差异 ≤1%；可一键切换。 | 6 | 36 | 0 |
@@ -49,7 +49,7 @@
 | EP9 | Conformance and differential testing | `conformance` | 四道门禁：官方语料、差分、计划快照、模糊测试。 | 每次提交自动跑；报告带语料版本与原因分类。 | 6 | 26 | 0 |
 | EP10 | Performance and memory | `performance` | 分层基准、内存核算、spill 与批大小调优。 | 峰值内存 ≤ 结果 20×；spill 可验证。 | 5 | 24 | 0 |
 | EP11 | Public API, CLI and documentation | `api` | 稳定库 API、CLI/REPL、explain 与兼容性声明。 | 对外 API 有 semver 承诺；文档自动生成。 | 4 | 13 | 0 |
-| **合计** | | | | | **71** | **360** | **12** |
+| **合计** | | | | | **71** | **360** | **13** |
 
 ## 3. Sprint 计划
 
@@ -103,7 +103,7 @@
 
 | Key | 类型 | 摘要 | 优先级 | 点 | Sprint | 依赖 | Done |
 |---|---|---|---|---:|---|---|---|
-| TSDB-27 | Story | 类型系统与样本种类 | Highest | 5 | S2 | TSDB-22 | ⬜ |
+| TSDB-27 | Story | 类型系统与样本种类 | Highest | 5 | S2 | TSDB-22 | ✅ |
 | TSDB-28 | Story | 函数签名表（91 项） | Highest | 8 | S3 | TSDB-27 | ⬜ |
 | TSDB-29 | Story | 选择器物理时间区间 | Highest | 8 | S3 | TSDB-27 | ⬜ |
 | TSDB-30 | Story | 标签规则集中化 | Highest | 5 | S3 | TSDB-27 | ⬜ |

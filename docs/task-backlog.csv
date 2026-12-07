@@ -149,10 +149,10 @@ As 测试工程师, I want 对解析器做语法变异，确认它不 panic 且�
 
 As 查询引擎开发者, I want 定义 Scalar/Vector/Matrix/String 与三种样本种类，并能从 AST 推导类型, so that 类型错误在分析期报出，而不是运行到一半才发现.","- 正常流程: Given `sum(x)`，When 推导类型，Then vector
 - 正常流程: Given `x[5m]`，When 推导，Then matrix
-- 边界条件: Given `scalar(x[5m:1m])`，When 推导，Then scalar
+- 边界条件: Given `scalar(x)`，When 推导，Then scalar；而 `scalar(x[5m:1m])` 是**类型错误**（matrix 不是 instant vector）
 - 边界条件: Given 直方图样本，When 取种类，Then int/float histogram
 - 异常与权限: Given 未知节点，When 推导，Then 返回 Semantic 错误而不是 panic
-- 非功能要求: Given 10k 节点树，When 推导，Then <1ms",Highest,5,EP3,EP3,S2,semantics,TSDB-22,Backlog
+- 非功能要求: Given 10k 节点树，When 推导，Then <1ms",Highest,5,EP3,EP3,S2,"semantics,done",TSDB-22,Done
 ,Story,[TSDB-28] 函数签名表（91 项）,,"目前已实现 53/91 个函数，但丢名规则是靠逐个函数手写实现的；语料用 73 个用例纠正过一次（`clamp` 等应当丢名）。签名表把这类规则变成数据。
 
 As 查询引擎开发者, I want 为全部 91 个函数建立单一声明式签名表，标注是否丢 __name__、直方图约束与实验性, so that 两个后端共用同一份语义定义，不可能各自理解函数.","- 正常流程: Given 任一函数，When 查签名，Then 得到参数与返回类型
