@@ -49,24 +49,157 @@ pub const MAX_DEPTH: usize = 200;
 /// [`Error::Unsupported`] for syntax that is valid PromQL but not implemented yet
 /// (function calls, aggregations, range selectors, `offset`, `@`, bare strings).
 pub fn parse(input: &str) -> Result<Expr> {
-    let tokens = lexer::scan(input)?;
-    if tokens.is_empty() {
-        return Err(Error::Parse("expected an expression, found an empty query".into()));
+    let output = parse_with_errors(input);
+    let ParseOutput { expr, failures } = output;
+    // The original error, not its rendering: `Unsupported` has to stay `Unsupported`,
+    // or a flag-gated construct would be reported as a mistake by the caller.
+    if let Some(failure) = failures.into_iter().next() {
+        return Err(failure.error);
     }
+    expr.ok_or_else(|| Error::Parse("expected an expression, found nothing to parse".into()))
+}
+
+/// One failure, with the span it points at.
+struct Failure {
+    error: Error,
+    span: Option<Span>,
+}
+
+impl Failure {
+    fn to_syntax_error(&self) -> SyntaxError {
+        SyntaxError {
+            message: self.error.to_string(),
+            span: self.span,
+        }
+    }
+}
+
+/// What a parse produced: an expression, a list of failures, or both.
+///
+/// "Both" happens exactly when the input had more than one independent problem: recovery
+/// keeps parsing so the caller can see all of them at once, and the tree built in the
+/// meantime contains [`ExprKind::Error`] nodes. Such a tree is **not** a successful parse
+/// — [`ParseOutput::expr`] is `None` whenever there is any failure, so a caller cannot
+/// accidentally use a half-built tree.
+#[derive(Debug)]
+pub struct ParseOutput {
+    expr: Option<Expr>,
+    failures: Vec<Failure>,
+}
+
+impl std::fmt::Debug for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Failure")
+            .field("error", &self.error.to_string())
+            .field("span", &self.span)
+            .finish()
+    }
+}
+
+impl ParseOutput {
+    /// The expression, when the input parsed without failures.
+    pub fn expr(&self) -> Option<&Expr> {
+        self.expr.as_ref()
+    }
+
+    /// Every failure, as a positioned syntax error, in source order.
+    pub fn errors(&self) -> Vec<SyntaxError> {
+        self.failures
+            .iter()
+            .map(Failure::to_syntax_error)
+            .collect()
+    }
+
+    /// The first failure, which is the one a single-error API reports.
+    pub fn first_error(&self) -> Option<SyntaxError> {
+        self.failures.first().map(Failure::to_syntax_error)
+    }
+
+    /// True when the input parsed.
+    pub fn is_ok(&self) -> bool {
+        self.failures.is_empty()
+    }
+
+    /// How many failures were found.
+    pub fn len(&self) -> usize {
+        self.failures.len()
+    }
+
+    /// True when nothing failed.
+    pub fn is_empty(&self) -> bool {
+        self.failures.is_empty()
+    }
+}
+
+/// Parses, recovering from errors so that every one is reported.
+///
+/// A lexer failure is reported as a single error: without tokens there is nothing to
+/// recover *to*, and guessing would produce errors that do not exist in the input.
+pub fn parse_with_errors(input: &str) -> ParseOutput {
+    let tokens = match lexer::scan(input) {
+        Ok(tokens) => tokens,
+        Err(error) => {
+            return ParseOutput {
+                expr: None,
+                failures: vec![Failure {
+                    error,
+                    span: None,
+                }],
+            }
+        }
+    };
+    if tokens.is_empty() {
+        return ParseOutput {
+            expr: None,
+            failures: vec![Failure {
+                error: Error::Parse("expected an expression, found an empty query".into()),
+                span: None,
+            }],
+        };
+    }
+
     let mut parser = Parser {
         tokens: &tokens,
         index: 0,
         depth: 0,
+        failures: Vec::new(),
     };
-    let expr = parser.expression(precedence::OR)?;
-    parser.expect_end()?;
-    Ok(expr)
+    let expr = match parser.expression(precedence::OR) {
+        Ok(expr) => expr,
+        // `primary` recovers, so this only fires when the failure is above it.
+        Err(error) => {
+            parser.record(error);
+            parser.skip_to_end();
+            Expr::new(ExprKind::Error, Span::new(0, input.len() as u32))
+        }
+    };
+    if let Err(error) = parser.expect_end() {
+        parser.record(error);
+    }
+
+    let failures = parser
+        .failures
+        .into_iter()
+        .map(|mut failure| {
+            let length = input.len() as u32;
+            if let Some(span) = failure.span {
+                failure.span = Some(Span::new(span.start.min(length), span.end.min(length)));
+            }
+            failure
+        })
+        .collect::<Vec<_>>();
+    ParseOutput {
+        expr: if failures.is_empty() { Some(expr) } else { None },
+        failures,
+    }
 }
 
 struct Parser<'t> {
     tokens: &'t [Token],
     index: usize,
     depth: usize,
+    /// Failures so far. `primary` records here before recovering.
+    failures: Vec<Failure>,
 }
 
 impl<'t> Parser<'t> {
@@ -139,7 +272,29 @@ impl<'t> Parser<'t> {
         ))
     }
 
+    /// Parses one operand, recovering from a syntax error instead of aborting.
+    ///
+    /// The failure is recorded, the parser skips to where an expression can resume, and
+    /// an [`ExprKind::Error`] node takes the place of what could not be built. That is
+    /// what makes a second, independent error in the same input visible.
     fn primary(&mut self) -> Result<Expr> {
+        let recorded_before = self.failures.len();
+        let span = self.current_span();
+        match self.primary_inner() {
+            Ok(expr) => Ok(expr),
+            Err(error) => {
+                // Deeper parsers (matcher, literals) may have recorded their own error;
+                // record only if nobody did, so one failure produces one error.
+                if self.failures.len() == recorded_before {
+                    self.record(error);
+                }
+                self.recover();
+                Ok(Expr::new(ExprKind::Error, span))
+            }
+        }
+    }
+
+    fn primary_inner(&mut self) -> Result<Expr> {
         let token = self.peek().ok_or_else(|| {
             Error::Parse("expected an expression, found the end of the query".into())
         })?;
@@ -656,6 +811,72 @@ impl<'t> Parser<'t> {
         }
     }
 
+    /// Records one error, with the span the message already carries when it has one.
+    ///
+    /// The parser's own errors are built as `SyntaxError`s with a span; errors that come
+    /// back from the matcher or a literal have already been turned into `Error::Parse`,
+    /// whose text names the bytes. The span is then the token the failure started at,
+    /// which is still inside the right construct.
+    fn record(&mut self, error: Error) {
+        // The message names the bytes when the inner parser knew them; otherwise the
+        // failure points at the token it started from.
+        let text = error.to_string();
+        let span = text
+            .rsplit_once("(at bytes ")
+            .and_then(|(_, rest)| rest.strip_suffix(')'))
+            .and_then(|range| range.split_once(".."))
+            .and_then(|(start, end)| Some(Span::new(start.parse().ok()?, end.parse().ok()?)))
+            .or_else(|| Some(self.current_span()));
+        // The span is structured from here on, so keeping the textual copy would print
+        // the position twice.
+        let message = match text.rsplit_once(" (at bytes ") {
+            Some((head, tail)) if tail.ends_with(')') => head.to_string(),
+            _ => text.clone(),
+        };
+        let error = match error {
+            Error::Parse(_) => Error::Parse(without_category_prefix(&message).to_string()),
+            other => other,
+        };
+        self.failures.push(Failure { error, span });
+    }
+
+    fn current_span(&self) -> Span {
+        self.peek()
+            .map(|token| token.span)
+            .unwrap_or_else(|| {
+                self.tokens
+                    .last()
+                    .map(|token| token.span)
+                    .unwrap_or_default()
+            })
+    }
+
+    fn skip_to_end(&mut self) {
+        self.index = self.tokens.len();
+    }
+
+    /// Advances to the next place an expression could resume.
+    ///
+    /// Closing brackets are consumed: they belong to the construct that just failed, and
+    /// stopping inside it would make the enclosing parse report a second, invented error
+    /// about an unbalanced bracket instead of looking for the next real one. The skip
+    /// stops at a comma (an argument list continues) or a binary operator (the enclosing
+    /// expression continues), so `foo{a=} + bar{b=}` reports two errors rather than one
+    /// plus a cascade.
+    fn recover(&mut self) {
+        let mut moved = false;
+        while let Some(token) = self.peek() {
+            if token.kind == TokenKind::Comma || self.peek_binary().is_some() {
+                break;
+            }
+            self.next();
+            moved = true;
+        }
+        if !moved {
+            self.next();
+        }
+    }
+
     fn peek_at(&self, ahead: usize) -> Option<&'t Token> {
         self.tokens.get(self.index + ahead)
     }
@@ -826,6 +1047,19 @@ fn unexpected(token: &Token, expected: &str) -> Error {
 
 fn missing_paren(open: &Token) -> Error {
     SyntaxError::at("missing `)` for this `(`", open.span).into()
+}
+
+/// Removes the category prefix an inner parser already added.
+///
+/// Wrapping sites turn an `Error` into a `SyntaxError` with `error.to_string()`, which
+/// reads `parse error: …`. Presenting that again would say it twice; the category is
+/// carried by the error type, not by the text.
+fn without_category_prefix(message: &str) -> &str {
+    let mut rest = message;
+    while let Some(stripped) = rest.strip_prefix("parse error: ") {
+        rest = stripped;
+    }
+    rest
 }
 
 fn unsupported_at(token: &Token, what: &str, ticket: &str) -> Error {
@@ -1283,6 +1517,84 @@ mod tests {
         };
         assert_eq!(binary.op, BinaryOp::TrimLower);
         assert_eq!(binary.op.precedence(), precedence::COMPARISON);
+    }
+
+    #[test]
+    fn two_independent_errors_are_both_reported() {
+        // TSDB-23: one bad matcher used to hide the second one.
+        let output = parse_with_errors("foo{a=} + bar{b=}");
+        assert!(!output.is_ok());
+        assert_eq!(output.len(), 2, "{:?}", output.errors());
+        let spans: Vec<_> = output
+            .errors()
+            .iter()
+            .filter_map(|error| error.span)
+            .collect();
+        assert_eq!(spans, vec![Span::new(6, 7), Span::new(16, 17)]);
+        assert!(
+            output.expr().is_none(),
+            "a tree with error nodes is never a successful parse"
+        );
+    }
+
+    #[test]
+    fn an_error_at_the_end_still_has_a_position() {
+        let output = parse_with_errors("1+");
+        assert_eq!(output.len(), 1);
+        let span = output.errors()[0].span.expect("a span");
+        assert_eq!(span.start, 1, "points at the operator that has no operand");
+        assert!(span.end <= 2, "and never past the input");
+    }
+
+    #[test]
+    fn a_valid_expression_spans_the_whole_input_it_used() {
+        let expr = parsed("sum by (job) (rate(x[5m]))");
+        let tokens = crate::syntax::lexer::scan("sum by (job) (rate(x[5m]))").expect("scan");
+        assert_eq!(expr.span.start, tokens.first().expect("first").span.start);
+        assert_eq!(expr.span.end, tokens.last().expect("last").span.end);
+    }
+
+    #[test]
+    fn positions_are_bytes_not_characters() {
+        // `请求数` is three characters and nine bytes, so the `}` that fails sits at byte
+        // 12 — character 4 would be the answer if positions counted characters.
+        let output = parse_with_errors("请求数{a=}");
+        let error = &output.errors()[0];
+        assert_eq!(error.span.expect("a span").start, 12, "{error}");
+    }
+
+    #[test]
+    fn a_span_past_the_end_is_clamped() {
+        // The clamp runs on every failure, so an inner parser that reports a range
+        // beyond the input cannot point outside it.
+        let output = parse_with_errors("foo{a=}");
+        for error in output.errors() {
+            let span = error.span.expect("a span");
+            assert!(span.end <= "foo{a=}".len() as u32);
+        }
+    }
+
+    #[test]
+    fn a_hundred_errors_stay_small() {
+        // The NFR is 100KB of error text for 100 errors. The real point is that recovery
+        // terminates and does not multiply one mistake into a cascade.
+        let input = (0..100).map(|_| "a{x=}").collect::<Vec<_>>().join(" + ");
+        let output = parse_with_errors(&input);
+        let total: usize = output.errors().iter().map(|error| error.to_string().len()).sum();
+        assert_eq!(output.len(), 100, "{:?}", output.errors().first());
+        assert!(total < 100_000, "{total} bytes of error text");
+    }
+
+    #[test]
+    fn the_single_error_api_reports_the_first_and_keeps_the_category() {
+        // `parse` is the API everything else uses; it must not turn an `Unsupported` into
+        // a parse error just because there is a list behind it now.
+        let error = parse("x smoothed").expect_err("unsupported");
+        assert!(error.is_unsupported(), "{error}");
+
+        let error = parse("foo{a=} + bar{b=}").expect_err("two errors");
+        assert!(error.is_parse(), "{error}");
+        assert_eq!(parse_with_errors("foo{a=} + bar{b=}").len(), 2);
     }
 
     #[test]

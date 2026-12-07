@@ -85,6 +85,13 @@ pub enum ExprKind {
     Aggregate(AggregateExpr),
     /// `x offset 5m`, `x @ 100`.
     Modified(ModifiedExpr),
+    /// A node the parser could not build.
+    ///
+    /// Only produced by [`parse_with_errors`](crate::syntax::parser::parse_with_errors),
+    /// where recovering from a syntax error means carrying on with something in place of
+    /// the broken sub-expression. A tree containing one is never returned as a successful
+    /// parse: the errors come with it.
+    Error,
     /// Scaffolding: an expression the layers above can hold before the grammar can
     /// produce one. Removed when TSDB-22 replaces those fixtures with parsed queries.
     Placeholder(String),
@@ -571,6 +578,7 @@ impl fmt::Display for Expr {
                 }
                 Ok(())
             }
+            ExprKind::Error => f.write_str("<error>"),
             ExprKind::Placeholder(text) => f.write_str(text),
         }
     }
