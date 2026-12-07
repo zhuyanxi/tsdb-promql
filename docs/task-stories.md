@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：13 / 71 个事项已完成（47 / 360 点）。**
+**进度：14 / 71 个事项已完成（55 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -51,7 +51,7 @@
 | 10 | TSDB-24 | Task | 上游 parser 测试集对照 harness | Highest | 5 | S1 | TSDB-22 | ✅ |
 | 11 | TSDB-25 | Task | 语料 763 条表达式解析门禁 | Highest | 2 | S2 | TSDB-24 | ✅ |
 | 12 | TSDB-27 | Story | 类型系统与样本种类 | Highest | 5 | S2 | TSDB-22 | ✅ |
-| 13 | TSDB-28 | Story | 函数签名表（91 项） | Highest | 8 | S3 | TSDB-27 | ⬜ |
+| 13 | TSDB-28 | Story | 函数签名表（91 项） | Highest | 8 | S3 | TSDB-27 | ✅ |
 | 14 | TSDB-29 | Story | 选择器物理时间区间 | Highest | 8 | S3 | TSDB-27 | ⬜ |
 | 15 | TSDB-30 | Story | 标签规则集中化 | Highest | 5 | S3 | TSDB-27 | ⬜ |
 | 16 | TSDB-31 | Story | 聚合与分组校验 | Highest | 5 | S4 | TSDB-30 | ⬜ |
@@ -630,7 +630,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP3 | Highest | 8 | S3 | #TSDB-27 | ⬜ 未完成 |
+| Story | EP3 | Highest | 8 | S3 | #TSDB-27 | ✅ 已完成（`1b826b3`） |
 
 #### 1. 用户故事
 
@@ -644,12 +644,12 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given 任一函数，When 查签名，Then 得到参数与返回类型
-- [ ] **正常流程**：Given `rate`，When 查丢名标记，Then 为 true
-- [ ] **边界条件**：Given 实验性函数，When 查签名，Then 标记为需 flag
-- [ ] **边界条件**：Given 直方图入参，When 查约束，Then 标明是否支持
-- [ ] **异常与权限**：Given 签名表缺项，When 编译，Then 失败（表长断言 91）
-- [ ] **非功能要求**：Given 查表，When 运行，Then 二分查找 ≤7 次比较且无分配（91 项）
+- [x] **正常流程**：Given 任一函数，When 查签名，Then 得到参数与返回类型
+- [x] **正常流程**：Given `rate`，When 查丢名标记，Then 为 true
+- [x] **边界条件**：Given 实验性函数，When 查签名，Then 标记为需 flag
+- [x] **边界条件**：Given 直方图入参，When 查约束，Then 标明是否支持
+- [x] **异常与权限**：Given 签名表缺项，When 编译，Then 失败（表长断言 91）
+- [x] **非功能要求**：Given 查表，When 运行，Then 二分查找 ≤7 次比较且无分配（91 项）
 
 #### 4. 范围界定
 

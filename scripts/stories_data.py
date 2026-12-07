@@ -488,7 +488,7 @@ add(
     in_scope=["91 条签名", "丢名标记", "实验性标记"],
     out_scope=["函数实现（EP5/EP8）"],
     docs=["上游 `promql/parser/functions.go`（2026-12-05 取得）"],
-    deps=["TSDB-27"], points=8, priority="Highest", sprint="S3",
+    deps=["TSDB-27"], points=8, priority="Highest", sprint="S3", done=True, commit="1b826b3",
 )
 
 add(

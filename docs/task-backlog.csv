@@ -160,7 +160,7 @@ As 查询引擎开发者, I want 为全部 91 个函数建立单一声明式签�
 - 边界条件: Given 实验性函数，When 查签名，Then 标记为需 flag
 - 边界条件: Given 直方图入参，When 查约束，Then 标明是否支持
 - 异常与权限: Given 签名表缺项，When 编译，Then 失败（表长断言 91）
-- 非功能要求: Given 查表，When 运行，Then O(1) 且无分配",Highest,8,EP3,EP3,S3,semantics,TSDB-27,Backlog
+- 非功能要求: Given 查表，When 运行，Then 二分查找 ≤7 次比较且无分配（91 项）",Highest,8,EP3,EP3,S3,"semantics,done",TSDB-27,Done
 ,Story,[TSDB-29] 选择器物理时间区间,,"今天窗口规则分散在 `hints.rs`、`eval/mod.rs`、`query.rs`、`conformance.rs` 四处；语料里 `up` 在 14m/15m 的边界对照就是被这种分散咬过一次。
 
 As 查询引擎开发者, I want 一次性算出一个 selector 需要读取的 `[mint, maxt)`，含 grid/offset/@/subquery, so that 时间语义只在一处表达，后端不再各算一遍.","- 正常流程: Given instant 查询 `at 14m` 与 lookback 5m，When 计算区间，Then 左端为开区间
