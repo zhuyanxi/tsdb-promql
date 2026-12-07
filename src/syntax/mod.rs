@@ -199,9 +199,11 @@ pub enum TokenKind {
     At,
 }
 
+pub mod expr;
 pub mod lexer;
 pub mod literal;
 pub mod matcher;
+pub mod parser;
 
 /// A parse failure, with the position a caller needs to point at the query.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -281,56 +283,24 @@ impl fmt::Display for ValueType {
     }
 }
 
-/// A parsed PromQL expression.
+/// The expression tree, re-exported from [`expr`].
 ///
-/// Opaque on purpose: the node set is TSDB-17 … TSDB-22's decision, and a
-/// placeholder enum here would be deleted rather than extended.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Expr {
-    /// The span the expression came from, so errors can point at the source.
-    pub span: Span,
-    /// Text of the expression, kept until the real tree replaces it.
-    text: String,
-}
-
-impl Expr {
-    /// A placeholder expression that carries only its source text.
-    ///
-    /// This exists so the layers above the parser can be wired together and tested
-    /// before the node set lands; it is not part of the parser's eventual API and
-    /// will disappear with TSDB-17.
-    pub fn placeholder(text: impl Into<String>) -> Self {
-        let text = text.into();
-        let end = text.len().min(u32::MAX as usize) as u32;
-        Self {
-            span: Span::new(0, end),
-            text,
-        }
-    }
-
-    /// The expression's original text.
-    pub fn text(&self) -> &str {
-        &self.text
-    }
-
-    /// The type this expression evaluates to.
-    ///
-    /// Filled in with the semantic layer (TSDB-27): until then there is no node
-    /// set to inspect, so this refuses instead of guessing.
-    pub fn value_type(&self) -> Result<ValueType> {
-        Err(Error::placeholder("Expr::value_type", "TSDB-27"))
-    }
-}
+/// Kept at this path because every layer above refers to `syntax::Expr`; the node set
+/// and the precedence table live in [`expr`].
+pub use expr::Expr;
 
 /// Parses a PromQL expression.
 ///
+/// The grammar covers numbers, selectors, unary and binary operators, comparisons and
+/// parentheses (TSDB-21). Function calls, aggregations, range selectors, `offset`, `@`
+/// and bare string literals are refused with [`Error::Unsupported`] until TSDB-22.
+///
 /// # Errors
 ///
-/// [`Error::Unsupported`] until TSDB-17 … TSDB-22 land. Afterwards: a syntax error
-/// carrying a [`Span`], which the semantic layer never sees.
+/// [`Error::Parse`] with a [`Span`] for malformed input; the semantic layer never sees
+/// a syntax error.
 pub fn parse(input: &str) -> Result<Expr> {
-    let _ = input;
-    Err(Error::placeholder("syntax::parse", "TSDB-17 … TSDB-22"))
+    parser::parse(input)
 }
 
 #[cfg(test)]
@@ -372,10 +342,14 @@ mod tests {
     }
 
     #[test]
-    fn parsing_refuses_before_the_lexer_exists() {
+    fn expressions_parse_and_calls_are_refused_with_their_ticket() {
+        // The grammar covers the operator subset; a function call is valid PromQL
+        // this build cannot read yet, so it is `Unsupported`, not a syntax error.
+        assert_eq!(parse("1 + 2 * 3").expect("parses").to_string(), "1 + 2 * 3");
+
         let error = parse("rate(x[5m])").unwrap_err();
         assert!(error.is_unsupported(), "{error}");
-        assert!(error.to_string().contains("TSDB-17"), "{error}");
+        assert!(error.to_string().contains("TSDB-22"), "{error}");
     }
 
     #[test]

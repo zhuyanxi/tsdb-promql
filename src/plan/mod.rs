@@ -46,7 +46,7 @@ use crate::semantics::AnalyzedQuery;
 /// Opaque until TSDB-34: the node set (`Scan`, `InstantLookup`, `RangeWindow`,
 /// `Extrapolate`, `GroupAggregate`, `BinaryJoin`, `LabelRewrite`, …) is that
 /// ticket's design, and half of it here would be rewritten rather than extended.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct LogicalPlan {
     /// The query it came from, kept so explain output can name the source.

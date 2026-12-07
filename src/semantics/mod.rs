@@ -100,7 +100,7 @@ impl QueryParams {
 ///
 /// Opaque until TSDB-27 defines the node set; the planner will consume it and
 /// nothing else, which is what keeps PromQL semantics out of the backends.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AnalyzedQuery {
     /// The parameters it was analysed against.
     pub params: QueryParams,

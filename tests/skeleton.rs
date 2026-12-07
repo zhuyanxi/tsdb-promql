@@ -30,10 +30,15 @@ fn the_four_compiler_layers_are_compiled_in_by_default() {
 }
 
 #[test]
-fn the_parser_refuses_with_the_ticket_that_fills_it_in() {
+fn the_parser_handles_operators_and_names_the_ticket_for_calls() {
+    // TSDB-21 landed the operator grammar; TSDB-22 owns calls.
+    assert_eq!(
+        syntax::parse("1 + 2").expect("parses").to_string(),
+        "1 + 2"
+    );
     let error = syntax::parse("rate(http_requests_total[5m])").unwrap_err();
     assert!(error.is_unsupported(), "{error}");
-    assert!(error.to_string().contains("TSDB-17"), "{error}");
+    assert!(error.to_string().contains("TSDB-22"), "{error}");
 }
 
 #[test]
