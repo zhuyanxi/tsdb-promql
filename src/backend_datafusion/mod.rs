@@ -98,6 +98,7 @@ mod tests {
         LogicalPlan::empty(AnalyzedQuery {
             params: QueryParams::instant(0, 300_000),
             expr: Expr::placeholder("up"),
+            ty: crate::semantics::types::Type::vector(),
         })
     }
 

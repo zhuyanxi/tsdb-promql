@@ -89,6 +89,7 @@ mod tests {
         LogicalPlan::empty(AnalyzedQuery {
             params: QueryParams::range(0, 120_000, 60_000, 300_000),
             expr: Expr::placeholder("sum(up)"),
+            ty: crate::semantics::types::Type::vector(),
         })
     }
 

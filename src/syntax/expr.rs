@@ -246,6 +246,24 @@ impl BinaryOp {
     pub const fn is_set_operator(&self) -> bool {
         matches!(self, BinaryOp::And | BinaryOp::Or | BinaryOp::Unless)
     }
+
+    /// True for the six comparison operators.
+    pub const fn is_comparison(&self) -> bool {
+        matches!(
+            self,
+            BinaryOp::Eql
+                | BinaryOp::Neq
+                | BinaryOp::Gtr
+                | BinaryOp::Lss
+                | BinaryOp::Gte
+                | BinaryOp::Lte
+        )
+    }
+
+    /// True when the operator returns a value rather than filtering.
+    pub const fn is_arithmetic(&self) -> bool {
+        !self.is_comparison() && !self.is_set_operator()
+    }
 }
 
 /// `op operand`

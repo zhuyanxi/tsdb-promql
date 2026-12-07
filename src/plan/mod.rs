@@ -110,6 +110,7 @@ mod tests {
         AnalyzedQuery {
             params: QueryParams::instant(1_700_000_000_000, 300_000),
             expr: Expr::placeholder("rate(http_requests_total[5m])"),
+            ty: crate::semantics::types::Type::vector(),
         }
     }
 

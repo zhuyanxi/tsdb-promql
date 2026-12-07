@@ -460,7 +460,10 @@ add(
         "错误消息也不一致。调研报告 D2 要求语义决策集中一次。"
     ),
     normal=["Given `sum(x)`，When 推导类型，Then vector", "Given `x[5m]`，When 推导，Then matrix"],
-    edge=["Given `scalar(x[5m:1m])`，When 推导，Then scalar", "Given 直方图样本，When 取种类，Then int/float histogram"],
+    edge=[
+        "Given `scalar(x)`，When 推导，Then scalar；而 `scalar(x[5m:1m])` 是**类型错误**（matrix 不是 instant vector）",
+        "Given 直方图样本，When 取种类，Then int/float histogram",
+    ],
     error=["Given 未知节点，When 推导，Then 返回 Semantic 错误而不是 panic"],
     nfr=["Given 10k 节点树，When 推导，Then <1ms"],
     in_scope=["类型枚举", "样本种类", "推导规则"],

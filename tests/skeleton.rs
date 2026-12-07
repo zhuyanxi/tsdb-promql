@@ -64,6 +64,7 @@ fn the_whole_chain_can_be_wired_and_refuses_at_each_step() {
     let analyzed = tsdb_promql::semantics::AnalyzedQuery {
         params,
         expr: expr.clone(),
+        ty: tsdb_promql::semantics::types::Type::vector(),
     };
     let plan_error = Planner.plan(&analyzed).unwrap_err();
     assert!(plan_error.is_unsupported(), "{plan_error}");

@@ -17,11 +17,12 @@
 //!
 //! Skeleton (Jira TSDB-12). The signatures below are the contract the planner and
 //! both backends will be written against; every operation refuses with
-//! [`Error::Unsupported`] until the owning ticket lands.
+//! [`Error::Unsupported`](crate::Error::Unsupported) until the owning ticket lands.
 //!
 //! | Item | Owner |
 //! |---|---|
-//! | [`QueryParams`] | TSDB-27 |
+//! | [`types`] | TSDB-27 |
+//! | [`signatures`] | TSDB-28 (started here) |
 //! | [`Analyzer::analyze`] | TSDB-27 … TSDB-33 |
 //! | [`time`] | TSDB-29 |
 //!
@@ -34,8 +35,10 @@
 use std::fmt;
 
 use crate::error::Result;
-use crate::error::Error;
 use crate::syntax::Expr;
+
+pub mod signatures;
+pub mod types;
 
 /// The query-level parameters analysis needs, and nothing else.
 ///
@@ -106,6 +109,8 @@ pub struct AnalyzedQuery {
     pub params: QueryParams,
     /// The expression it came from, kept for error messages and explain output.
     pub expr: Expr,
+    /// What the expression evaluates to.
+    pub ty: types::Type,
 }
 
 /// The semantic analyzer.
@@ -117,15 +122,18 @@ impl Analyzer {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] until TSDB-27 … TSDB-33 land. Afterwards: type
+    /// [`Error::Unsupported`](crate::Error::Unsupported) until TSDB-33 lands. Afterwards: type
     /// errors, invalid groupings, and the label rules, all reported before any
     /// data is read.
     pub fn analyze(&self, expr: &Expr, params: QueryParams) -> Result<AnalyzedQuery> {
-        let _ = (expr, params);
-        Err(Error::placeholder(
-            "Analyzer::analyze",
-            "TSDB-27 … TSDB-33 (starting with syntax::Expr)",
-        ))
+        // Type inference is the first analysis pass; the label rules, the selector time
+        // ranges and the grouping checks follow (TSDB-29 … TSDB-33).
+        let ty = types::infer(expr, signatures::standard())?;
+        Ok(AnalyzedQuery {
+            params,
+            expr: expr.clone(),
+            ty,
+        })
     }
 }
 

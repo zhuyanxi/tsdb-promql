@@ -605,7 +605,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 - [ ] **正常流程**：Given `sum(x)`，When 推导类型，Then vector
 - [ ] **正常流程**：Given `x[5m]`，When 推导，Then matrix
-- [ ] **边界条件**：Given `scalar(x[5m:1m])`，When 推导，Then scalar
+- [ ] **边界条件**：Given `scalar(x)`，When 推导，Then scalar；而 `scalar(x[5m:1m])` 是**类型错误**（matrix 不是 instant vector）
 - [ ] **边界条件**：Given 直方图样本，When 取种类，Then int/float histogram
 - [ ] **异常与权限**：Given 未知节点，When 推导，Then 返回 Semantic 错误而不是 panic
 - [ ] **非功能要求**：Given 10k 节点树，When 推导，Then <1ms
