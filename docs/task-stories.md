@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：8 / 71 个事项已完成（27 / 360 点）。**
+**进度：9 / 71 个事项已完成（32 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -47,7 +47,7 @@
 | 6 | TSDB-19 | Story | 字符串与转义（Go 语义） | Highest | 3 | S1 | TSDB-17 | ✅ |
 | 7 | TSDB-20 | Story | 标签匹配器与 metric name 合成 | Highest | 3 | S1 | TSDB-17 | ✅ |
 | 8 | TSDB-21 | Story | 表达式优先级与结合性 | Highest | 5 | S2 | TSDB-20 | ✅ |
-| 9 | TSDB-22 | Story | 聚合、函数调用、子查询、@/offset 语法 | Highest | 5 | S2 | TSDB-21 | ⬜ |
+| 9 | TSDB-22 | Story | 聚合、函数调用、子查询、@/offset 语法 | Highest | 5 | S2 | TSDB-21 | ✅ |
 | 10 | TSDB-24 | Task | 上游 parser 测试集对照 harness | Highest | 5 | S1 | TSDB-22 | ⬜ |
 | 11 | TSDB-25 | Task | 语料 763 条表达式解析门禁 | Highest | 2 | S2 | TSDB-24 | ⬜ |
 | 12 | TSDB-27 | Story | 类型系统与样本种类 | Highest | 5 | S2 | TSDB-22 | ⬜ |
@@ -399,8 +399,9 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 - [x] **正常流程**：Given `api{job="x"}`，When 解析，Then AST 含 `__name__="api"` 与 `job="x"` 两个匹配器
 - [x] **正常流程**：Given `{job!="x"}`，When 解析，Then 保留否定运算符
 - [x] **边界条件**：Given 空标签集 `{}`，When 解析，Then 报错（至少一个匹配器不能为空串）
-- [x] **边界条件**：Given 重复标签 `{a="1",a="2"}`，When 解析，Then 报错
+- [x] **边界条件**：Given 重复标签 `{handler="/a",handler="/b"}`，When 解析，Then **合法**（两个匹配器同时生效）—— 上游允许，语料有正例
 - [x] **异常与权限**：Given 未闭合花括号，When 解析，Then 报错并指向起始位置
+- [x] **异常与权限**：Given 标签名含 `:`，When 解析，Then 报错（冒号只属指标名）
 - [x] **非功能要求**：Given 1,000 个匹配器，When 解析，Then 保持线性时间
 
 #### 4. 范围界定
@@ -465,7 +466,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP2 | Highest | 5 | S2 | #TSDB-21 | ⬜ 未完成 |
+| Story | EP2 | Highest | 5 | S2 | #TSDB-21 | ✅ 已完成（`12a89af`） |
 
 #### 1. 用户故事
 
@@ -479,12 +480,12 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `sum by (job) (rate(x[5m]))`，When 解析，Then 聚合节点带分组
-- [ ] **正常流程**：Given `x[5m:1m] @ 100 offset 5m`，When 解析，Then `@` 与 `offset` 都记录且顺序无关
-- [ ] **边界条件**：Given `sum(x) by (job)`（后置分组），When 解析，Then 得到同一棵树
-- [ ] **边界条件**：Given 无名聚合参数 `topk(v, 5)`，When 解析，Then 报错
-- [ ] **异常与权限**：Given 未知函数名，When 解析，Then 报 parse 错误而非 panic（旧实现会 panic）
-- [ ] **非功能要求**：Given 零参函数 `time()`，When 解析，Then 正常返回调用节点
+- [x] **正常流程**：Given `sum by (job) (rate(x[5m]))`，When 解析，Then 聚合节点带分组
+- [x] **正常流程**：Given `x[5m:1m] @ 100 offset 5m`，When 解析，Then `@` 与 `offset` 都记录且顺序无关
+- [x] **边界条件**：Given `sum(x) by (job)`（后置分组），When 解析，Then 得到同一棵树
+- [x] **边界条件**：Given 无名聚合参数 `topk(v, 5)`，When 解析，Then 报错
+- [x] **异常与权限**：Given 未知函数名，When 解析，Then 报 parse 错误而非 panic（旧实现会 panic）
+- [x] **非功能要求**：Given 零参函数 `time()`，When 解析，Then 正常返回调用节点
 
 #### 4. 范围界定
 

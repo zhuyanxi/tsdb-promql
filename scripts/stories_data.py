@@ -363,7 +363,7 @@ add(
     in_scope=["聚合两种分组位", "函数调用", "subquery", "`@`/`offset`"],
     out_scope=["子查询执行（TSDB-59 之后）", "实验语法 flag（TSDB-65）"],
     docs=["`docs/compatibility.md` §5.3"],
-    deps=["TSDB-21"], points=5, priority="Highest", sprint="S2",
+    deps=["TSDB-21"], points=5, priority="Highest", sprint="S2", done=True, commit="12a89af",
 )
 
 add(

@@ -98,8 +98,9 @@ As 查询引擎开发者, I want 按 Go 的规则解析双引号、反引号与�
 As 查询引擎开发者, I want 把 `{k=""v""}` 与裸指标名解析成统一的匹配器列表, so that 选择器在语法层就只有一个形态，语义层不必再区分两种写法.","- 正常流程: Given `api{job=""x""}`，When 解析，Then AST 含 `__name__=""api""` 与 `job=""x""` 两个匹配器
 - 正常流程: Given `{job!=""x""}`，When 解析，Then 保留否定运算符
 - 边界条件: Given 空标签集 `{}`，When 解析，Then 报错（至少一个匹配器不能为空串）
-- 边界条件: Given 重复标签 `{a=""1"",a=""2""}`，When 解析，Then 报错
+- 边界条件: Given 重复标签 `{handler=""/a"",handler=""/b""}`，When 解析，Then **合法**（两个匹配器同时生效）—— 上游允许，语料有正例
 - 异常与权限: Given 未闭合花括号，When 解析，Then 报错并指向起始位置
+- 异常与权限: Given 标签名含 `:`，When 解析，Then 报错（冒号只属指标名）
 - 非功能要求: Given 1,000 个匹配器，When 解析，Then 保持线性时间",Highest,3,EP2,EP2,S1,"syntax,done",TSDB-17,Done
 ,Story,[TSDB-21] 表达式优先级与结合性,,"优先级错误不会报错，只会算错——这是最贵的一类 bug。语料里 `operators.test` 有 214 个用例专门盯这件事。
 
@@ -116,7 +117,7 @@ As 查询引擎开发者, I want 解析 `sum by (x)`、`topk(5,v)`、`x[5m:1m]`�
 - 边界条件: Given `sum(x) by (job)`（后置分组），When 解析，Then 得到同一棵树
 - 边界条件: Given 无名聚合参数 `topk(v, 5)`，When 解析，Then 报错
 - 异常与权限: Given 未知函数名，When 解析，Then 报 parse 错误而非 panic（旧实现会 panic）
-- 非功能要求: Given 零参函数 `time()`，When 解析，Then 正常返回调用节点",Highest,5,EP2,EP2,S2,syntax,TSDB-21,Backlog
+- 非功能要求: Given 零参函数 `time()`，When 解析，Then 正常返回调用节点",Highest,5,EP2,EP2,S2,"syntax,done",TSDB-21,Done
 ,Story,[TSDB-23] 位置区间与多错误恢复,,"旧解析器只返回首条错误，且位置依赖 pest 的内部表示，无法稳定映射到字节偏移。语料 harness 需要用位置来归类失败。
 
 As 查询引擎开发者, I want 每个节点带字节区间，且一次解析能报出多个错误, so that 用户改一次查询能同时看到多处问题，而不是逐个试错.","- 正常流程: Given `sum(x` 与 `1+` 两个错误，When 解析，Then 返回两条带位置的错误
