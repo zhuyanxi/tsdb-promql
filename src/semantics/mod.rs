@@ -37,6 +37,7 @@ use std::fmt;
 use crate::error::Result;
 use crate::syntax::Expr;
 
+pub mod labels;
 pub mod signatures;
 pub mod time;
 pub mod types;

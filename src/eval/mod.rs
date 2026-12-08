@@ -405,6 +405,11 @@ pub(crate) fn type_of(expr: &Expr) -> &'static str {
     }
 }
 
+/// True for the `__`-prefixed pseudo-labels; see `semantics::labels` for the rule.
+fn is_pseudo_label(name: &str) -> bool {
+    name.starts_with("__")
+}
+
 /// Drops `__name__` from a label set.
 ///
 /// Prometheus drops the metric name whenever an operation changes what the value
@@ -416,13 +421,17 @@ pub(crate) fn drop_metric_name(labels: &Labels) -> Labels {
     // Prometheus' `__`-prefixed labels are pseudo-labels: `__name__`, `__type__`,
     // `__unit__`. Dropping the name drops all of them together, which the corpus
     // pins: `+metric` keeps `__type__`, `-metric` does not.
-    if !labels.iter().any(|(name, _)| name.starts_with("__")) {
+    //
+    // The rule's home is `semantics::labels`, but this module builds without that
+    // feature, so the predicate is spelled out here and the two are held together by a
+    // test in tests/label_rules.rs rather than by a dependency that would not compile.
+    if !labels.iter().any(|(name, _)| is_pseudo_label(name)) {
         return labels.clone();
     }
     Labels::from_pairs(
         labels
             .iter()
-            .filter(|(name, _)| !name.starts_with("__"))
+            .filter(|(name, _)| !is_pseudo_label(name))
             .map(|(name, value)| (name.to_string(), value.to_string())),
     )
     .unwrap_or_else(|_| labels.clone())
