@@ -1,0 +1,4 @@
+LogicalPlan v1
+  Extrapolate rate
+    RangeWindow 300000ms
+      Scan x window=range 300000ms read=[300001, 600001)

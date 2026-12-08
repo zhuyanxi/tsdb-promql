@@ -1,0 +1,5 @@
+LogicalPlan v1
+  Subquery range=3600000ms step=300000ms
+    Extrapolate rate
+      RangeWindow 300000ms
+        Scan x window=range 300000ms read=[-3299999, 600001)

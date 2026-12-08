@@ -293,18 +293,37 @@ impl LogicalPlan {
     }
 }
 
-/// Renders one node per line, indented by depth.
+/// The version of the rendering below.
 ///
-/// Deliberately plain: the stable, documented format is TSDB-39's, and inventing a second
-/// one here would give the crate two explain formats to keep in sync.
-impl fmt::Display for LogicalPlan {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.render(f, 0)
-    }
-}
+/// Bumped only when the format changes in a way a reader would notice — a renamed node, a
+/// reordered field, a different unit. Snapshots in `tests/data/plan-snapshots` carry it on
+/// their first line, so a change to the format cannot pass for a change to a plan.
+pub const EXPLAIN_VERSION: u32 = 1;
 
+/// Renders the plan as stable text.
+///
+/// The format is a contract, not a debugging aid: snapshots are committed and compared
+/// byte for byte. The rules are small enough to state:
+///
+/// * the first line is `LogicalPlan v{EXPLAIN_VERSION}`;
+/// * one node per line, indented two spaces per level, parents before children;
+/// * every duration carries its unit (`300000ms`), every range is half-open `[mint, maxt)`;
+/// * a field appears only when it says something: `projection=[job]` when a projection was
+///   pushed, nothing when the scan reads every label;
+/// * nothing is sorted at render time — the order is the plan's order, so two runs of the
+///   same query produce identical bytes.
+///
+/// A new node kind must be added to `render`, which has no wildcard, so a forgotten case is
+/// a build failure rather than a missing line in a snapshot.
 impl LogicalPlan {
-    fn render(&self, f: &mut fmt::Formatter<'_>, depth: usize) -> fmt::Result {
+    /// The plan as stable text; see the type-level rules above.
+    pub fn explain(&self) -> String {
+        let mut out = format!("LogicalPlan v{EXPLAIN_VERSION}\n");
+        self.write_explain(&mut out, 1);
+        out
+    }
+
+    fn write_explain(&self, out: &mut String, depth: usize) {
         let pad = "  ".repeat(depth);
         match self {
             LogicalPlan::Scan(scan) => {
@@ -312,41 +331,45 @@ impl LogicalPlan {
                     time::Window::Instant { lookback_ms } => format!("instant {lookback_ms}ms"),
                     time::Window::Range { range_ms } => format!("range {range_ms}ms"),
                 };
-                writeln!(
-                    f,
+                out.push_str(&format!(
                     "{pad}Scan {} window={window} read=[{}, {})",
                     selector_text(&scan.selector),
                     scan.range.mint,
                     scan.range.maxt
-                )
+                ));
+                if let Some(projection) = &scan.projection {
+                    out.push_str(&format!(" projection=[{}]", projection.join(", ")));
+                }
+                out.push('\n');
             }
-            LogicalPlan::Number(value) => writeln!(f, "{pad}Number {value}"),
-            LogicalPlan::String(value) => writeln!(f, "{pad}String {value:?}"),
+            LogicalPlan::Number(value) => {
+                out.push_str(&format!("{pad}Number {value}\n"));
+            }
+            LogicalPlan::String(value) => {
+                out.push_str(&format!("{pad}String {value:?}\n"));
+            }
             LogicalPlan::Unary(unary) => {
-                writeln!(f, "{pad}Unary {}", unary.op.as_str())?;
-                unary.input.render(f, depth + 1)
+                out.push_str(&format!("{pad}Unary {}\n", unary.op.as_str()));
+                unary.input.write_explain(out, depth + 1);
             }
             LogicalPlan::Binary(binary) => {
-                writeln!(
-                    f,
-                    "{pad}Binary {}{}{}",
+                out.push_str(&format!(
+                    "{pad}Binary {}{}{}\n",
                     binary.op.as_str(),
                     if binary.return_bool { " bool" } else { "" },
                     matching_text(&binary.matching)
-                )?;
-                binary.lhs.render(f, depth + 1)?;
-                binary.rhs.render(f, depth + 1)
+                ));
+                binary.lhs.write_explain(out, depth + 1);
+                binary.rhs.write_explain(out, depth + 1);
             }
             LogicalPlan::Call(call) => {
-                writeln!(
-                    f,
-                    "{pad}Call {} drops_name={}",
+                out.push_str(&format!(
+                    "{pad}Call {} drops_name={}\n",
                     call.func, call.drops_metric_name
-                )?;
+                ));
                 for argument in &call.args {
-                    argument.render(f, depth + 1)?;
+                    argument.write_explain(out, depth + 1);
                 }
-                Ok(())
             }
             LogicalPlan::Aggregate(aggregate) => {
                 let grouping = if aggregate.grouping.labels.is_empty() {
@@ -362,32 +385,44 @@ impl LogicalPlan {
                         aggregate.grouping.labels.join(", ")
                     )
                 };
-                writeln!(f, "{pad}Aggregate {}{grouping}", aggregate.op.as_str())?;
+                out.push_str(&format!(
+                    "{pad}Aggregate {}{grouping}\n",
+                    aggregate.op.as_str()
+                ));
                 if let Some(param) = &aggregate.param {
-                    param.render(f, depth + 1)?;
+                    param.write_explain(out, depth + 1);
                 }
-                aggregate.input.render(f, depth + 1)
+                aggregate.input.write_explain(out, depth + 1);
             }
             LogicalPlan::Subquery(subquery) => {
-                writeln!(
-                    f,
-                    "{pad}Subquery range={}ms step={}",
+                out.push_str(&format!(
+                    "{pad}Subquery range={}ms step={}\n",
                     subquery.range_ms,
                     subquery
                         .step_ms
                         .map_or_else(|| "outer".to_string(), |step| format!("{step}ms"))
-                )?;
-                subquery.input.render(f, depth + 1)
+                ));
+                subquery.input.write_explain(out, depth + 1);
             }
             LogicalPlan::RangeWindow(window) => {
-                writeln!(f, "{pad}RangeWindow {}ms", window.range_ms)?;
-                window.input.render(f, depth + 1)
+                out.push_str(&format!("{pad}RangeWindow {}ms\n", window.range_ms));
+                window.input.write_explain(out, depth + 1);
             }
             LogicalPlan::Extrapolate(extrapolate) => {
-                writeln!(f, "{pad}Extrapolate {}", extrapolate.kind.as_str())?;
-                extrapolate.input.render(f, depth + 1)
+                out.push_str(&format!(
+                    "{pad}Extrapolate {}\n",
+                    extrapolate.kind.as_str()
+                ));
+                extrapolate.input.write_explain(out, depth + 1);
             }
         }
+    }
+}
+
+/// Renders the plan as stable text; identical to [`LogicalPlan::explain`].
+impl fmt::Display for LogicalPlan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.explain())
     }
 }
 
@@ -896,11 +931,23 @@ mod tests {
         let optimised = Planner.plan(&analysed).expect("plans");
         assert_eq!(plain.node_count(), optimised.node_count(), "no node was added");
 
-        // The same tree apart from the projection: comparing the renderings shows it,
-        // because the rendering does not print projections.
-        assert_eq!(plain.to_string(), optimised.to_string());
-        assert_eq!(plain.scans()[0].projection, None);
-        assert!(optimised.scans()[0].projection.is_some());
+        // The rendering now shows the difference, line for line: the optimised plan says
+        // what it will read less of. A snapshot can therefore record the optimiser's work
+        // rather than trusting that it happened.
+        assert!(!plain.explain().contains("projection="), "{}", plain.explain());
+        assert!(optimised.explain().contains("projection=[job]"), "{}", optimised.explain());
+
+        let plain_text = plain.explain();
+        let optimised_text = optimised.explain();
+        let plain_lines: Vec<&str> = plain_text.lines().collect();
+        let optimised_lines: Vec<&str> = optimised_text.lines().collect();
+        assert_eq!(plain_lines.len(), optimised_lines.len(), "no line was added");
+        for (before, after) in plain_lines.iter().zip(&optimised_lines) {
+            assert!(
+                after.starts_with(before),
+                "a line changed in more than its projection: {before:?} -> {after:?}"
+            );
+        }
     }
 
     #[test]

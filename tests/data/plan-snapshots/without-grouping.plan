@@ -1,0 +1,5 @@
+LogicalPlan v1
+  Aggregate sum without (instance)
+    Extrapolate rate
+      RangeWindow 300000ms
+        Scan x window=range 300000ms read=[300001, 600001)

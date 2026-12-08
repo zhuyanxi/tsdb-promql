@@ -1,0 +1,4 @@
+LogicalPlan v1
+  Binary > bool [on (job) group_left include (code)]
+    Scan a window=instant 300000ms read=[300001, 600001)
+    Scan b window=instant 300000ms read=[300001, 600001)
