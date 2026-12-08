@@ -67,6 +67,10 @@ pub enum LogicalPlan {
     Call(Call),
     /// A grouping.
     Aggregate(Aggregate),
+    /// A window over raw samples: what `x[5m]` *means* as an input to a function.
+    RangeWindow(RangeWindow),
+    /// A counter extrapolation: what `rate`/`increase`/… compute over a window.
+    Extrapolate(Extrapolate),
     /// A subquery: an expression evaluated on its own grid.
     Subquery(Subquery),
 }
@@ -84,6 +88,12 @@ pub struct Scan {
     pub offset_ms: i64,
     /// `@`, already folded into `range` and kept for evaluation.
     pub at: Option<crate::syntax::expr::At>,
+    /// Label columns the result needs, when something above knows.
+    ///
+    /// `None` means "every label": the scan feeds the query's output, so its labels are
+    /// part of the answer. `Some(vec![])` means the result has no labels at all — an
+    /// aggregation with no grouping — and the columns are not needed, only the values.
+    pub projection: Option<Vec<String>>,
 }
 
 /// `-x`, `+x`.
@@ -134,6 +144,82 @@ pub struct Aggregate {
     pub input: Box<LogicalPlan>,
 }
 
+/// A window that groups raw samples per step.
+///
+/// It exists separately from [`Scan`] because the two answer different questions: the
+/// `Scan` says which bytes to fetch, this says how to fold them into one window per series
+/// per step. They coincide for `x[5m]` today, but a subquery over a range selector already
+/// separates them, and a backend that conflated them would read the right data and group it
+/// wrongly.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RangeWindow {
+    /// How wide each window is.
+    pub range_ms: i64,
+    /// Where the samples come from.
+    pub input: Box<LogicalPlan>,
+}
+
+/// A counter extrapolation over a window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Extrapolate {
+    /// Which extrapolation.
+    pub kind: Extrapolation,
+    /// The window being extrapolated over.
+    pub input: Box<LogicalPlan>,
+}
+
+/// The extrapolations that a window can be folded by.
+///
+/// `predict_linear` is not here: it takes a second argument, so it stays a [`Call`] whose
+/// first argument is a [`RangeWindow`]. Splitting it would give the node a parameter slot
+/// for one function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extrapolation {
+    /// `rate`
+    Rate,
+    /// `increase`
+    Increase,
+    /// `delta`
+    Delta,
+    /// `irate`
+    InstantRate,
+    /// `idelta`
+    InstantDelta,
+    /// `resets`
+    Resets,
+    /// `deriv`
+    Deriv,
+}
+
+impl Extrapolation {
+    /// The function this node stands for.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Extrapolation::Rate => "rate",
+            Extrapolation::Increase => "increase",
+            Extrapolation::Delta => "delta",
+            Extrapolation::InstantRate => "irate",
+            Extrapolation::InstantDelta => "idelta",
+            Extrapolation::Resets => "resets",
+            Extrapolation::Deriv => "deriv",
+        }
+    }
+
+    /// The extrapolation a function name denotes, if it is one.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name.to_ascii_lowercase().as_str() {
+            "rate" => Extrapolation::Rate,
+            "increase" => Extrapolation::Increase,
+            "delta" => Extrapolation::Delta,
+            "irate" => Extrapolation::InstantRate,
+            "idelta" => Extrapolation::InstantDelta,
+            "resets" => Extrapolation::Resets,
+            "deriv" => Extrapolation::Deriv,
+            _ => return None,
+        })
+    }
+}
+
 /// A subquery: `expr[range:step]`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Subquery {
@@ -168,6 +254,8 @@ impl LogicalPlan {
                         .map_or(0, |param| param.node_count())
             }
             LogicalPlan::Subquery(subquery) => subquery.input.node_count(),
+            LogicalPlan::RangeWindow(window) => window.input.node_count(),
+            LogicalPlan::Extrapolate(extrapolate) => extrapolate.input.node_count(),
         }
     }
 
@@ -181,6 +269,7 @@ impl LogicalPlan {
     fn collect_scans<'a>(&'a self, out: &mut Vec<&'a Scan>) {
         match self {
             LogicalPlan::Scan(scan) => out.push(scan),
+            LogicalPlan::Number(_) | LogicalPlan::String(_) => {}
             LogicalPlan::Unary(unary) => unary.input.collect_scans(out),
             LogicalPlan::Binary(binary) => {
                 binary.lhs.collect_scans(out);
@@ -198,7 +287,8 @@ impl LogicalPlan {
                 aggregate.input.collect_scans(out);
             }
             LogicalPlan::Subquery(subquery) => subquery.input.collect_scans(out),
-            _ => {}
+            LogicalPlan::RangeWindow(window) => window.input.collect_scans(out),
+            LogicalPlan::Extrapolate(extrapolate) => extrapolate.input.collect_scans(out),
         }
     }
 }
@@ -289,6 +379,14 @@ impl LogicalPlan {
                 )?;
                 subquery.input.render(f, depth + 1)
             }
+            LogicalPlan::RangeWindow(window) => {
+                writeln!(f, "{pad}RangeWindow {}ms", window.range_ms)?;
+                window.input.render(f, depth + 1)
+            }
+            LogicalPlan::Extrapolate(extrapolate) => {
+                writeln!(f, "{pad}Extrapolate {}", extrapolate.kind.as_str())?;
+                extrapolate.input.render(f, depth + 1)
+            }
         }
     }
 }
@@ -324,6 +422,93 @@ fn matching_text(matching: &VectorMatching) -> String {
     format!(" [{}]", parts.join(" "))
 }
 
+/// Pushes label projection into the scans that feed an aggregation.
+///
+/// A `sum by (job) (x)` result has one label, `job`; reading `instance`, `pod` and the
+/// rest is work whose output is thrown away. [`optimise`] walks the plan with what the
+/// consumer needs, and stamps it on the [`Scan`] it reaches.
+///
+/// The rule is deliberately narrow: projection is pushed through nodes that preserve the
+/// label set (`RangeWindow`, `Extrapolate`, `Call`, `Unary`) into the scans under an
+/// [`Aggregate`] with `by`. Everywhere else — a binary operator, an aggregation with
+/// `without`, anything feeding the query's output — the requirement is "all labels", which
+/// is [`None`], because a wrong projection loses a label that nothing can restore.
+///
+/// # Errors
+///
+/// None: optimisation cannot fail. The analyzer has already accepted the query, and a
+/// projection that could not be computed is left as "all labels".
+pub fn optimise(plan: LogicalPlan) -> LogicalPlan {
+    project(plan, None)
+}
+
+/// `needed` is the label set the parent requires; `None` means every label.
+fn project(plan: LogicalPlan, needed: Option<Vec<String>>) -> LogicalPlan {
+    match plan {
+        LogicalPlan::Scan(mut scan) => {
+            scan.projection = needed;
+            LogicalPlan::Scan(scan)
+        }
+        LogicalPlan::Aggregate(aggregate) => {
+            // `by` names the output labels exactly; `without` says "everything except",
+            // which is not a finite list this pass can enumerate.
+            let needed = if aggregate.grouping.without {
+                None
+            } else {
+                Some(aggregate.grouping.labels.clone())
+            };
+            LogicalPlan::Aggregate(Aggregate {
+                op: aggregate.op,
+                grouping: aggregate.grouping,
+                param: aggregate.param.map(|param| {
+                    // The parameter is read as a value, never as output labels.
+                    Box::new(project(*param, None))
+                }),
+                input: Box::new(project(*aggregate.input, needed)),
+            })
+        }
+        // These pass the label set through unchanged.
+        LogicalPlan::RangeWindow(window) => LogicalPlan::RangeWindow(RangeWindow {
+            range_ms: window.range_ms,
+            input: Box::new(project(*window.input, needed)),
+        }),
+        LogicalPlan::Extrapolate(extrapolate) => LogicalPlan::Extrapolate(Extrapolate {
+            kind: extrapolate.kind,
+            input: Box::new(project(*extrapolate.input, needed)),
+        }),
+        LogicalPlan::Unary(unary) => LogicalPlan::Unary(Unary {
+            op: unary.op,
+            input: Box::new(project(*unary.input, needed)),
+        }),
+        LogicalPlan::Call(call) => LogicalPlan::Call(Call {
+            func: call.func,
+            args: call
+                .args
+                .into_iter()
+                .map(|argument| project(argument, needed.clone()))
+                .collect(),
+            drops_metric_name: call.drops_metric_name,
+        }),
+        // A binary operator derives its labels from both sides; a subquery re-groups on its
+        // own grid. Neither can accept a reduced column set.
+        LogicalPlan::Binary(binary) => LogicalPlan::Binary(Binary {
+            op: binary.op,
+            lhs: Box::new(project(*binary.lhs, None)),
+            rhs: Box::new(project(*binary.rhs, None)),
+            return_bool: binary.return_bool,
+            matching: binary.matching,
+        }),
+        LogicalPlan::Subquery(subquery) => LogicalPlan::Subquery(Subquery {
+            input: Box::new(project(*subquery.input, None)),
+            range_ms: subquery.range_ms,
+            step_ms: subquery.step_ms,
+            offset_ms: subquery.offset_ms,
+            at: subquery.at,
+        }),
+        other => other,
+    }
+}
+
 /// Builds a [`LogicalPlan`] from an analysed query.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Planner;
@@ -337,6 +522,18 @@ impl Planner {
     /// other failure would be a bug in this crate: the analyzer has already accepted the
     /// query, so there is nothing left for a user to have got wrong.
     pub fn plan(&self, query: &AnalyzedQuery) -> Result<LogicalPlan> {
+        Ok(optimise(self.plan_unoptimised(query)?))
+    }
+
+    /// Plans without pushing projection down.
+    ///
+    /// Kept separate so a test can show what the optimiser changed rather than trusting
+    /// that it changed something.
+    ///
+    /// # Errors
+    ///
+    /// As [`Planner::plan`].
+    pub fn plan_unoptimised(&self, query: &AnalyzedQuery) -> Result<LogicalPlan> {
         let scans: HashMap<u32, &crate::semantics::SelectorPlan> = query
             .selectors
             .iter()
@@ -358,19 +555,16 @@ fn lower(
         }
         ExprKind::String(value) => Ok(LogicalPlan::String(value.clone())),
         ExprKind::VectorSelector(_) | ExprKind::Matrix(_) => {
-            let plan = scans.get(&expr.span.start).ok_or_else(|| {
-                Error::Semantic(format!(
-                    "the analysis recorded no read range for the selector at bytes {}..{}",
-                    expr.span.start, expr.span.end
-                ))
-            })?;
-            Ok(LogicalPlan::Scan(Scan {
-                selector: plan.selector.clone(),
-                window: plan.window,
-                range: plan.range,
-                offset_ms: 0,
-                at: None,
-            }))
+            let scan = scan_for(expr, scans)?;
+            // A matrix also needs to say how the samples are grouped per step; an instant
+            // selector's window is its lookback, which the scan already carries.
+            match &expr.kind {
+                ExprKind::Matrix(matrix) => Ok(LogicalPlan::RangeWindow(RangeWindow {
+                    range_ms: matrix.range_ms,
+                    input: Box::new(scan),
+                })),
+                _ => Ok(scan),
+            }
         }
         ExprKind::Subquery(subquery) => Ok(LogicalPlan::Subquery(Subquery {
             input: Box::new(lower(&subquery.expr, scans)?),
@@ -414,6 +608,18 @@ fn lower(
             matching: binary.matching.clone(),
         })),
         ExprKind::Call(call) => {
+            if let (Some(kind), 1) = (
+                Extrapolation::from_name(&call.func),
+                call.args.len(),
+            ) {
+                // `rate(x[5m])` lowers to three nodes: the window is an operator, and the
+                // extrapolation is another, which is what lets a backend implement the
+                // counter family once.
+                return Ok(LogicalPlan::Extrapolate(Extrapolate {
+                    kind,
+                    input: Box::new(lower(&call.args[0], scans)?),
+                }));
+            }
             let signature = crate::semantics::signatures::standard().lookup(&call.func);
             Ok(LogicalPlan::Call(Call {
                 func: call.func.clone(),
@@ -445,6 +651,27 @@ fn lower(
     }
 }
 
+/// The scan for a selector or a range selector, from the analyzer's read plan.
+fn scan_for(
+    expr: &Expr,
+    scans: &HashMap<u32, &crate::semantics::SelectorPlan>,
+) -> Result<LogicalPlan> {
+    let plan = scans.get(&expr.span.start).ok_or_else(|| {
+        Error::Semantic(format!(
+            "the analysis recorded no read range for the selector at bytes {}..{}",
+            expr.span.start, expr.span.end
+        ))
+    })?;
+    Ok(LogicalPlan::Scan(Scan {
+        selector: plan.selector.clone(),
+        window: plan.window,
+        range: plan.range,
+        offset_ms: 0,
+        at: None,
+        projection: None,
+    }))
+}
+
 fn type_of(plan: &LogicalPlan) -> &'static str {
     match plan {
         LogicalPlan::Scan(_) => "a selector",
@@ -455,6 +682,8 @@ fn type_of(plan: &LogicalPlan) -> &'static str {
         LogicalPlan::Call(_) => "a function call",
         LogicalPlan::Aggregate(_) => "an aggregation",
         LogicalPlan::Subquery(_) => "a subquery",
+        LogicalPlan::RangeWindow(_) => "a window",
+        LogicalPlan::Extrapolate(_) => "an extrapolation",
     }
 }
 
@@ -496,17 +725,44 @@ mod tests {
     }
 
     #[test]
-    fn a_range_selector_scans_a_window() {
+    fn a_counter_function_becomes_a_window_and_an_extrapolation() {
+        // TSDB-34's criterion: `rate(x[5m])` is three nodes, because the window and the
+        // extrapolation are things a backend implements, not arguments to a call.
         let plan = plan_of("rate(x[5m])");
+        assert_eq!(plan.node_count(), 3, "{plan}");
+
+        let LogicalPlan::Extrapolate(extrapolate) = &plan else {
+            panic!("expected an extrapolation, got {plan:?}");
+        };
+        assert_eq!(extrapolate.kind, Extrapolation::Rate);
+
+        let LogicalPlan::RangeWindow(window) = extrapolate.input.as_ref() else {
+            panic!("expected a window under the extrapolation");
+        };
+        assert_eq!(window.range_ms, 300_000);
+
+        let LogicalPlan::Scan(scan) = window.input.as_ref() else {
+            panic!("expected a scan under the window");
+        };
+        assert_eq!(scan.window, time::Window::Range { range_ms: 300_000 });
+        assert_eq!(scan.range.mint, 300_001);
+    }
+
+    #[test]
+    fn only_the_counter_family_becomes_an_extrapolation() {
+        // `predict_linear` takes a second argument, so it stays a call over a window.
+        let plan = plan_of("predict_linear(x[5m], 60)");
         let LogicalPlan::Call(call) = &plan else {
             panic!("expected a call, got {plan:?}");
         };
-        assert_eq!(call.func, "rate");
-        assert!(call.drops_metric_name, "rate drops the name");
-        let LogicalPlan::Scan(scan) = &call.args[0] else {
-            panic!("expected a scan under the call");
+        assert_eq!(call.func, "predict_linear");
+        assert!(matches!(call.args[0], LogicalPlan::RangeWindow(_)));
+
+        let plan = plan_of("sum_over_time(x[5m])");
+        let LogicalPlan::Call(call) = &plan else {
+            panic!("expected a call, got {plan:?}");
         };
-        assert_eq!(scan.window, time::Window::Range { range_ms: 300_000 });
+        assert!(matches!(call.args[0], LogicalPlan::RangeWindow(_)));
     }
 
     #[test]
@@ -541,7 +797,18 @@ mod tests {
         };
         assert_eq!(subquery.range_ms, 3_600_000);
         assert_eq!(subquery.step_ms, Some(300_000));
-        assert!(matches!(subquery.input.as_ref(), LogicalPlan::Call(_)));
+        assert!(matches!(subquery.input.as_ref(), LogicalPlan::Extrapolate(_)));
+    }
+
+    #[test]
+    fn every_node_kind_is_handled_wherever_it_is_counted_or_rendered() {
+        // The matches in `node_count`, `collect_scans` and `render` have no wildcard, so
+        // a new variant breaks the build instead of being silently skipped — which is what
+        // "compile-time exhaustiveness" has to mean in Rust.
+        let plan = plan_of("sum by (job) (rate(x[5m])) + topk(3, y) * -2");
+        assert!(plan.node_count() >= 8);
+        assert_eq!(plan.scans().len(), 2);
+        assert!(!plan.to_string().is_empty());
     }
 
     #[test]
@@ -568,9 +835,72 @@ mod tests {
     fn the_rendering_names_the_nodes_it_built() {
         let text = plan_of("sum by (job) (rate(x[5m]))").to_string();
         assert!(text.contains("Aggregate sum by (job)"), "{text}");
-        assert!(text.contains("Call rate drops_name=true"), "{text}");
+        assert!(text.contains("Extrapolate rate"), "{text}");
+        assert!(text.contains("RangeWindow 300000ms"), "{text}");
         assert!(text.contains("Scan x window=range 300000ms"), "{text}");
         assert!(text.contains("read=[300001, 600001)"), "{text}");
+    }
+
+    #[test]
+    fn a_grouping_pushes_its_label_set_down_to_the_scan() {
+        let plan = plan_of("sum by (job) (rate(x[5m]))");
+        let scan = plan.scans()[0];
+        assert_eq!(
+            scan.projection,
+            Some(vec!["job".to_string()]),
+            "only the grouping label is needed"
+        );
+    }
+
+    #[test]
+    fn an_ungrouped_aggregation_needs_no_label_columns_at_all() {
+        // `sum(x)` produces one series with no labels; every column is dead weight.
+        let plan = plan_of("sum(x)");
+        assert_eq!(plan.scans()[0].projection, Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_scan_that_feeds_the_output_keeps_every_label() {
+        // `x` is the answer, labels included: a projection here would drop them from the
+        // response, and nothing above could put them back.
+        let plan = plan_of("x");
+        assert_eq!(plan.scans()[0].projection, None);
+
+        let plan = plan_of("x + y");
+        let projections: Vec<Option<Vec<String>>> =
+            plan.scans().iter().map(|scan| scan.projection.clone()).collect();
+        assert_eq!(projections, vec![None, None], "a binary needs both sides intact");
+
+        // A binary does not stop the aggregation under it from projecting: `sum(x)` drops
+        // every label of `x`, so the column set is empty even though the binary is above.
+        let plan = plan_of("sum(x) + y");
+        let projections: Vec<Option<Vec<String>>> =
+            plan.scans().iter().map(|scan| scan.projection.clone()).collect();
+        assert_eq!(projections, vec![Some(Vec::new()), None]);
+    }
+
+    #[test]
+    fn without_cannot_project_because_it_names_an_infinite_complement() {
+        let plan = plan_of("sum without (instance) (x)");
+        assert_eq!(plan.scans()[0].projection, None);
+    }
+
+    #[test]
+    fn the_optimiser_changes_projection_and_nothing_else() {
+        let expr = parse("sum by (job) (rate(x[5m]))").expect("parses");
+        let analysed = Analyzer
+            .analyze(&expr, QueryParams::instant(600_000, 300_000))
+            .expect("analyses");
+
+        let plain = Planner.plan_unoptimised(&analysed).expect("plans");
+        let optimised = Planner.plan(&analysed).expect("plans");
+        assert_eq!(plain.node_count(), optimised.node_count(), "no node was added");
+
+        // The same tree apart from the projection: comparing the renderings shows it,
+        // because the rendering does not print projections.
+        assert_eq!(plain.to_string(), optimised.to_string());
+        assert_eq!(plain.scans()[0].projection, None);
+        assert!(optimised.scans()[0].projection.is_some());
     }
 
     #[test]
