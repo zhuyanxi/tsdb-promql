@@ -241,7 +241,7 @@ As 查询引擎开发者, I want 把逻辑/物理计划渲染成稳定文本并�
 As 查询引擎开发者, I want 定义 RecordBatch 的列约定与流式出口的错误语义, so that 两个后端产出可直接比较的批次，调用方只需消费一个 Stream.","- 正常流程: Given 一个 Scan，When 拉取，Then 得到符合约定的批次并带 schema
 - 边界条件: Given 空结果，When 拉取，Then 立即结束而不是返回空批
 - 异常与权限: Given 流中途失败，When 消费，Then 错误携带算子上下文并终止流
-- 非功能要求: Given 批大小 8192 行，When 传输，Then 零拷贝（Arc 共享）",Highest,5,EP5,EP5,S5,runtime,TSDB-34,Backlog
+- 非功能要求: Given 批大小 8192 行，When 传输，Then 零拷贝（Arc 共享）",Highest,5,EP5,EP5,S5,"runtime,done",TSDB-34,Done
 ,Story,[TSDB-41] Scan 算子与分区,,"现有实现已有 partition 方案与实测（8 分区墙钟 2.4×，因为元数据重走）；新运行时必须把分区代价算清楚，否则并行是个陷阱。
 
 As 平台/存储开发者, I want 把 SeriesSource 的序列按哈希分区并转为批流，保证同一序列不跨分区, so that 并行执行不破坏序列完整性，结果与单线程一致.","- 正常流程: Given 20k 序列与 4 分区，When 扫描，Then 每序列只出现在一个分区

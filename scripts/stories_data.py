@@ -724,7 +724,7 @@ add(
     in_scope=["列约定", "错误语义", "批大小配置"],
     out_scope=["值模型细节（TSDB-56/57）"],
     docs=["`docs/research-promql-engine.md` §4 D3/D4", "`src/schema.rs`"],
-    deps=["TSDB-34"], points=5, priority="Highest", sprint="S5",
+    deps=["TSDB-34"], points=5, priority="Highest", sprint="S5", done=True, commit="69f770c",
 )
 
 add(
