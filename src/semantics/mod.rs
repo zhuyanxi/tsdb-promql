@@ -119,6 +119,8 @@ pub struct SelectorPlan {
     pub span: crate::syntax::Span,
     /// Instant vector, or range vector when it feeds a `[…]`.
     pub ty: types::Type,
+    /// The window it reads, with the width that decided it.
+    pub window: time::Window,
     /// The half-open range to read.
     pub range: time::PhysicalRange,
 }
@@ -243,6 +245,12 @@ fn collect_selectors(expr: &Expr, params: QueryParams, context: WalkContext, out
                 ty: match context.window_ms {
                     Some(_) => types::Type::matrix(),
                     None => types::Type::vector(),
+                },
+                window: match context.window_ms {
+                    Some(range_ms) => time::Window::Range { range_ms },
+                    None => time::Window::Instant {
+                        lookback_ms: params.lookback_ms,
+                    },
                 },
                 range,
             });

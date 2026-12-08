@@ -38,6 +38,40 @@ use crate::error::{Error, Result};
 use crate::semantics::QueryParams;
 use crate::syntax::expr::At;
 
+/// How wide a selector's window is, and why.
+///
+/// The distinction is not cosmetic: an instant lookup keeps the newest sample inside the
+/// lookback, while a range selector keeps *every* sample inside its range. A planner that
+/// conflates them reads the wrong amount of data and returns a plausible answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Window {
+    /// A bare selector: `(t - lookback, t]`.
+    Instant {
+        /// The query's lookback delta.
+        lookback_ms: i64,
+    },
+    /// `x[5m]`: `(t - range, t]`.
+    Range {
+        /// The width of the range selector.
+        range_ms: i64,
+    },
+}
+
+impl Window {
+    /// The width in milliseconds.
+    pub const fn width_ms(&self) -> i64 {
+        match self {
+            Window::Instant { lookback_ms } => *lookback_ms,
+            Window::Range { range_ms } => *range_ms,
+        }
+    }
+
+    /// True for a range selector.
+    pub const fn is_range(&self) -> bool {
+        matches!(self, Window::Range { .. })
+    }
+}
+
 /// A half-open read range `[mint, maxt)` in milliseconds.
 ///
 /// A named type rather than a tuple because the left edge is open: a caller who reads

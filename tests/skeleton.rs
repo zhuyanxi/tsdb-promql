@@ -16,7 +16,7 @@
 
 #![cfg(feature = "skeleton")]
 
-use tsdb_promql::plan::{LogicalPlan, Planner};
+use tsdb_promql::plan::Planner;
 use tsdb_promql::runtime::{Executor, QueryOutput};
 use tsdb_promql::semantics::{Analyzer, QueryParams};
 use tsdb_promql::syntax;
@@ -48,31 +48,27 @@ fn the_parser_round_trips_a_call_and_an_aggregation() {
 }
 
 #[test]
-fn the_whole_chain_can_be_wired_and_refuses_at_each_step() {
+fn the_whole_chain_wires_up_and_refuses_only_where_it_must() {
     let params = QueryParams::instant(1_700_000_000_000, 5 * 60_000);
     assert_eq!(params.steps(), 1);
 
-    let expr = syntax::Expr::placeholder("sum(up)");
-    let analyzed = Analyzer.analyze(&expr, params);
+    // A placeholder has no type: the analyzer says so rather than guessing one.
+    let placeholder = syntax::Expr::placeholder("sum(up)");
+    let analyzed = Analyzer.analyze(&placeholder, params);
     assert!(
         analyzed.as_ref().unwrap_err().is_unsupported(),
         "analysis must refuse, not guess"
     );
 
-    // Downstream layers still have to be constructible, so a caller can build the
-    // pipeline today and get a typed refusal rather than a compile error.
-    let analyzed = tsdb_promql::semantics::AnalyzedQuery {
-        params,
-        expr: expr.clone(),
-        ty: tsdb_promql::semantics::types::Type::vector(),
-        selectors: Vec::new(),
-    };
-    let plan_error = Planner.plan(&analyzed).unwrap_err();
-    assert!(plan_error.is_unsupported(), "{plan_error}");
+    // A real query goes all the way to a plan: syntax, semantics and planning are wired.
+    let expr = syntax::parse("sum(up)").expect("parses");
+    let analyzed = Analyzer.analyze(&expr, params).expect("analyses");
+    let plan = Planner.plan(&analyzed).expect("plans");
+    let text = plan.to_string();
+    assert!(text.contains("Aggregate sum"), "{text}");
+    assert!(text.contains("Scan up"), "{text}");
 
-    let plan = LogicalPlan::empty(analyzed);
-    assert!(plan.to_string().contains("not built"));
-
+    // Execution is the layer that still has no operators (TSDB-42 … TSDB-60).
     let execute_error = Executor.execute(&plan).unwrap_err();
     assert!(execute_error.is_unsupported(), "{execute_error}");
 

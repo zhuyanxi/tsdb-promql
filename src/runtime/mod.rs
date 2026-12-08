@@ -82,16 +82,15 @@ impl fmt::Display for QueryOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::semantics::{AnalyzedQuery, QueryParams};
-    use crate::syntax::Expr;
+    use crate::semantics::{Analyzer, QueryParams};
+    use crate::plan::Planner;
 
     fn plan() -> LogicalPlan {
-        LogicalPlan::empty(AnalyzedQuery {
-            params: QueryParams::range(0, 120_000, 60_000, 300_000),
-            expr: Expr::placeholder("sum(up)"),
-            ty: crate::semantics::types::Type::vector(),
-            selectors: Vec::new(),
-        })
+        let expr = crate::syntax::parser::parse("sum(up)").expect("parses");
+        let analysed = Analyzer
+            .analyze(&expr, QueryParams::range(0, 120_000, 60_000, 300_000))
+            .expect("analyses");
+        Planner.plan(&analysed).expect("plans")
     }
 
     #[test]
