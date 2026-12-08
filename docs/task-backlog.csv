@@ -235,7 +235,7 @@ As 平台/存储开发者, I want 把可下推的聚合（单指标、无二元�
 As 查询引擎开发者, I want 把逻辑/物理计划渲染成稳定文本并入库为快照, so that 任何优化器改动都必须显式修改快照并通过评审.","- 正常流程: Given 一条查询，When 渲染，Then 输出含节点树与每个 selector 的 `[mint,maxt)`
 - 边界条件: Given 新增节点，When 渲染，Then 快照 diff 显示增删
 - 异常与权限: Given 快照缺失，When 运行，Then 生成并提示提交
-- 非功能要求: Given 渲染，When 重复运行，Then 字节一致",High,3,EP4,EP4,S5,plan,TSDB-35,Backlog
+- 非功能要求: Given 渲染，When 重复运行，Then 字节一致",High,3,EP4,EP4,S5,"plan,done",TSDB-35,Done
 ,Story,[TSDB-40] 批格式与流协议,,"现有 `sample_adapter.rs` 已定义过一套 schema（633 行），但它是适配器专用；引入直方图后必须重新设计值列（TSDB-56），否则会再次锁死类型。
 
 As 查询引擎开发者, I want 定义 RecordBatch 的列约定与流式出口的错误语义, so that 两个后端产出可直接比较的批次，调用方只需消费一个 Stream.","- 正常流程: Given 一个 Scan，When 拉取，Then 得到符合约定的批次并带 schema

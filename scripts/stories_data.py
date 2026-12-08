@@ -703,7 +703,7 @@ add(
     in_scope=["渲染格式", "快照库", "更新开关"],
     out_scope=["可视化"],
     docs=["`docs/research-promql-engine.md` §4 D7"],
-    deps=["TSDB-35"], points=3, priority="High", sprint="S5",
+    deps=["TSDB-35"], points=3, priority="High", sprint="S5", done=True, commit="64b43c5",
 )
 
 
