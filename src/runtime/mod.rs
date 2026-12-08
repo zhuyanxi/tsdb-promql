@@ -13,20 +13,21 @@
 //!
 //! # Status
 //!
-//! Skeleton (Jira TSDB-12). [`Executor::execute`] refuses with
-//! [`Error::Unsupported`] until the operators land; the
-//! batch format it will produce is TSDB-40.
+//! The batch format and the operator contract are defined ([`batch`]); [`Executor::execute`]
+//! still refuses, because no operator reads a block yet (TSDB-41 … TSDB-49).
 //!
 //! | Item | Owner |
 //! |---|---|
-//! | [`QueryOutput`] | TSDB-40 |
+//! | [`batch`] — schema, `Batch`, `Operator`, `drain` | TSDB-40 |
+//! | [`QueryOutput`] | TSDB-40 … TSDB-50 |
 //! | [`Executor`] | TSDB-41 … TSDB-49 |
-//! | batch format | TSDB-40, set by TSDB-56 |
 //!
 //! # What this module must never do
 //!
 //! Depend on `datafusion`. `arrow` is expected (it is the batch format), and the
 //! block layer is reached only through [`crate::source`], never directly.
+
+pub mod batch;
 
 use std::fmt;
 
