@@ -309,6 +309,7 @@ mod tests {
         assert!(!standard().lookup("last_over_time").expect("last_over_time").drops_metric_name);
         assert!(!standard().lookup("sort").expect("sort").drops_metric_name);
         assert!(!standard().lookup("label_replace").expect("label_replace").drops_metric_name);
+        assert!(!standard().lookup("info").expect("info").drops_metric_name);
     }
 
     #[test]

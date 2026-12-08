@@ -777,7 +777,7 @@ pub(super) const ENTRIES: &[Signature] = &[
         arguments: &[ValueType::InstantVector],
         variadic: Variadic::Fixed,
         result: ValueType::InstantVector,
-        drops_metric_name: false,
+        drops_metric_name: true,
         samples: SampleSupport::FloatOnly,
         experimental: false,
     },

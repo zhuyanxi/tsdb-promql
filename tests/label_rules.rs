@@ -73,6 +73,15 @@ fn the_functions_that_only_rearrange_labels_keep_the_name() {
 }
 
 #[test]
+fn timestamp_drops_the_name_because_its_value_comes_from_the_sample() {
+    // The corpus is explicit: `timestamp(metric{job="1"} @ 10)` is expected as
+    // `{job="1"} 10`. This entry was a guess in the first version of the table, and the
+    // evidence says the opposite of the guess — which is why the rule is now written down
+    // with a citation per entry.
+    assert!(labels::drops_metric_name("timestamp").expect("in the table"));
+}
+
+#[test]
 fn the_evaluator_and_the_rule_agree_on_what_a_pseudo_label_is() {
     // `eval` cannot depend on `semantics` (it builds with that feature off), so it spells
     // the predicate out. This is the thing that keeps the two spellings equal.

@@ -177,6 +177,28 @@ being there. Emulating the leak would mean carrying a hidden label through
 evaluation — a much larger change than the behaviour is worth — so this stays a
 documented divergence rather than a bug.
 
+#### Which functions keep the metric name
+
+The six cases above are about *when* the name is dropped. This is about *who* drops it,
+and the signature table's `drops_metric_name` is where the answer lives. Every entry of
+the keep-list cites its evidence:
+
+| Keeps `__name__` | Evidence |
+|---|---|
+| `sort`, `sort_desc` | `sort(http_requests)` → `http_requests{…}` |
+| `label_join` | `label_join(testmetric, …)` → `testmetric{…}` |
+| `last_over_time` | `last_over_time({__name__=~"data…"}[2m])` → `data{type="numbers"} 3` |
+| `info` | `info(metric)` → `metric{…}` |
+| `label_replace` | rewrites a label, not the sample |
+| `sort_by_label`, `sort_by_label_desc` | same family as `sort` |
+
+Everything else drops it. `timestamp` was on the keep-list as a guess and the corpus
+refutes it (`timestamp(metric{job="1"} @ 10)` → `{job="1"} 10`); the value is derived from
+the sample, so the name goes, exactly like `rate`.
+
+Aggregations (`avg`, `group`, `stddev`, `stdvar`, …) also drop the name, and they are not
+in this table because an aggregation is not a function — that rule is TSDB-31's.
+
 Earlier versions of this table also listed two `type_and_unit` cases and a
 `-{job="api"}` case; both are fixed: metadata labels are now dropped together with
 the metric name, and a duplicate label set is an error.

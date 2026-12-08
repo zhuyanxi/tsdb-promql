@@ -33,15 +33,26 @@ CACHE = pathlib.Path("/tmp/prometheus-functions.go")
 # sample means, so the metric name survives. Everything else drops it — that rule is
 # what `docs/compatibility.md` §5.2 records, and the corpus pins the two ends of it
 # (`last_over_time` keeps, `sum_over_time` drops).
+# Each entry is either backed by a corpus expectation or by the shape of the function;
+# saying which is which is the difference between a rule and a guess. `timestamp` was in
+# this list as a guess, and the corpus refutes it: `timestamp(metric{job="1"} @ 10)` is
+# expected as `{job="1"} 10` — the value is derived from the sample, so the name goes,
+# exactly like `rate`.
 KEEP_NAME = {
+    # Corpus: `sort(http_requests)` -> `http_requests{…}`.
     "sort",
+    # Corpus: `sort_desc(http_requests)` -> `http_requests{…}`.
     "sort_desc",
+    # Same family as `sort`: the samples are the same, only their order changed.
     "sort_by_label",
     "sort_by_label_desc",
-    "label_replace",
+    # Corpus: `label_join(testmetric, …)` -> `testmetric{…}`.
     "label_join",
-    "timestamp",
+    # The sample is unchanged and only a label is rewritten; the name is part of neither.
+    "label_replace",
+    # Corpus: `info(metric)` -> `metric{…}`.
     "info",
+    # Corpus: `last_over_time({__name__=~"data…"}[2m])` -> `data{type="numbers"} 3`.
     "last_over_time",
 }
 
