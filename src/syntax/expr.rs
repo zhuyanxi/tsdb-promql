@@ -641,6 +641,13 @@ fn fmt_aggregate(f: &mut fmt::Formatter<'_>, aggregate: &AggregateExpr) -> fmt::
         )
     };
     match &aggregate.param {
+        Some(param) if grouping.is_empty() => write!(
+            f,
+            "{}({}, {})",
+            aggregate.op.as_str(),
+            param,
+            aggregate.expr
+        ),
         Some(param) => write!(
             f,
             "{}{} ({}, {})",
@@ -649,6 +656,10 @@ fn fmt_aggregate(f: &mut fmt::Formatter<'_>, aggregate: &AggregateExpr) -> fmt::
             param,
             aggregate.expr
         ),
+        // Without a grouping there is no reason for a space before the arguments.
+        None if grouping.is_empty() => {
+            write!(f, "{}({})", aggregate.op.as_str(), aggregate.expr)
+        }
         None => write!(
             f,
             "{}{} ({})",

@@ -1321,7 +1321,7 @@ mod tests {
     #[test]
     fn an_aggregation_with_a_parameter_splits_its_arguments() {
         let expr = parsed("topk(5, x)");
-        assert_eq!(expr.to_string(), "topk (5, x)");
+        assert_eq!(expr.to_string(), "topk(5, x)");
         let ExprKind::Aggregate(aggregate) = &expr.kind else {
             panic!("expected an aggregate, got {expr:?}");
         };

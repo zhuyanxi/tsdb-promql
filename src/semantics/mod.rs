@@ -38,6 +38,7 @@ use crate::error::Result;
 use crate::syntax::Expr;
 
 pub mod signatures;
+pub mod time;
 pub mod types;
 
 /// The query-level parameters analysis needs, and nothing else.
@@ -147,32 +148,6 @@ impl Analyzer {
 ///   right, so a sample exactly `range` old is *not* in the window;
 /// * an instant lookup reads `(t - lookback, t]` for the same reason;
 /// * `offset` shifts the reference time, `@` pins it, and `@` is applied first.
-pub mod time {
-    use super::QueryParams;
-    use crate::error::{Error, Result};
-
-    /// The physical half-open time range one selector must read.
-    ///
-    /// Returning `(mint, maxt)` rather than a `Range` keeps the left-open rule
-    /// visible at the boundary instead of hiding it in a type that reads as
-    /// inclusive.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Unsupported`] until TSDB-29 lands.
-    pub fn physical_range(
-        params: QueryParams,
-        offset_ms: i64,
-        range_ms: Option<i64>,
-    ) -> Result<(i64, i64)> {
-        let _ = (params, offset_ms, range_ms);
-        Err(Error::placeholder(
-            "semantics::time::physical_range",
-            "TSDB-29",
-        ))
-    }
-}
-
 impl fmt::Display for QueryParams {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.is_instant() {
@@ -216,20 +191,23 @@ mod tests {
     }
 
     #[test]
-    fn analysis_refuses_before_the_node_set_exists() {
+    fn analysis_returns_the_type_it_inferred() {
+        let expr = crate::syntax::parser::parse("sum(rate(x[5m]))").expect("parses");
+        let analyzed = Analyzer
+            .analyze(&expr, QueryParams::instant(0, 300_000))
+            .expect("analyses");
+        assert_eq!(analyzed.ty, types::Type::vector());
+        assert_eq!(analyzed.expr.to_string(), "sum(rate(x[5m]))");
+    }
+
+    #[test]
+    fn analysis_refuses_a_placeholder() {
+        // A tree the parser could not build has no type; the analyzer says so instead of
+        // guessing one.
         let expr = Expr::placeholder("rate(x[5m])");
         let error = Analyzer
             .analyze(&expr, QueryParams::instant(0, 300_000))
             .unwrap_err();
         assert!(error.is_unsupported(), "{error}");
-        assert!(error.to_string().contains("TSDB-27"), "{error}");
-    }
-
-    #[test]
-    fn the_time_range_refuses_before_the_rule_is_implemented() {
-        let error = time::physical_range(QueryParams::instant(0, 300_000), 0, Some(300_000))
-            .unwrap_err();
-        assert!(error.is_unsupported(), "{error}");
-        assert!(error.to_string().contains("TSDB-29"), "{error}");
     }
 }
