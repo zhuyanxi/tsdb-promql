@@ -906,6 +906,7 @@ impl<'t> Parser<'t> {
             }
         }
 
+        let mut saw_matching_clause = false;
         if let Some(token) = self.peek() {
             if token.kind == TokenKind::Keyword {
                 match token.text.to_ascii_lowercase().as_str() {
@@ -924,6 +925,7 @@ impl<'t> Parser<'t> {
                             }
                             _ => return Err(missing_paren(open)),
                         }
+                        saw_matching_clause = true;
                     }
                     _ => {}
                 }
@@ -935,10 +937,20 @@ impl<'t> Parser<'t> {
                 match token.text.to_ascii_lowercase().as_str() {
                     "group_left" | "group_right" => {
                         let keyword = self.next().expect("peeked");
+                        // Upstream's grammar only allows `group_*` after `on()` or
+                        // `ignoring()`: a grouping modifier with no matching clause has
+                        // nothing to group against.
+                        if !saw_matching_clause {
+                            return Err(SyntaxError::at(
+                                "`group_left`/`group_right` need `on(...)` or `ignoring(...)` first",
+                                keyword.span,
+                            )
+                            .into());
+                        }
                         matching.card = if keyword.text.eq_ignore_ascii_case("group_left") {
-                            Cardinality::OneToMany
-                        } else {
                             Cardinality::ManyToOne
+                        } else {
+                            Cardinality::OneToMany
                         };
                         if self.peek().map(|token| token.kind) == Some(TokenKind::LeftParen) {
                             let open = self.next().expect("peeked");
@@ -1481,18 +1493,37 @@ mod tests {
         };
         assert!(!binary.matching.on);
         assert_eq!(binary.matching.labels, vec!["instance".to_string()]);
-        assert_eq!(binary.matching.card, Cardinality::OneToMany);
+        assert_eq!(
+            binary.matching.card,
+            Cardinality::ManyToOne,
+            "group_left means many on the left, as upstream names it"
+        );
         assert_eq!(binary.matching.include, vec!["code".to_string()]);
     }
 
     #[test]
     fn a_group_modifier_without_parentheses_names_no_labels() {
-        let expr = parsed("a * group_right b");
+        let expr = parsed("a * on(job) group_right b");
         let ExprKind::Binary(binary) = &expr.kind else {
             panic!("expected a binary node, got {expr:?}");
         };
-        assert_eq!(binary.matching.card, Cardinality::ManyToOne);
+        assert_eq!(binary.matching.card, Cardinality::OneToMany, "group_right");
         assert!(binary.matching.include.is_empty());
+    }
+
+    #[test]
+    fn a_group_modifier_needs_a_matching_clause_first() {
+        // Upstream's grammar only allows `group_*` after `on()`/`ignoring()`: there is
+        // nothing to group against otherwise.
+        for text in ["a * group_left(b) c", "a * group_right c"] {
+            let error = error_for(text);
+            assert!(error.is_parse(), "{text}: {error}");
+            assert!(
+                error.to_string().contains("need `on(...)` or `ignoring(...)`"),
+                "{text}: {error}"
+            );
+        }
+        assert!(parse("a * on() group_left c").is_ok(), "an empty on() is legal");
     }
 
     #[test]

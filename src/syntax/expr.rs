@@ -474,15 +474,19 @@ impl AggregateOp {
 }
 
 /// How many series each side of a binary expression may match.
+///
+/// The names follow upstream's `CardManyToOne`/`CardOneToMany` rather than the modifier
+/// names, because `group_left` means *many on the left*: reading `OneToMany` for it would
+/// be the opposite of what the query says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Cardinality {
     /// The default: one series on each side.
     #[default]
     OneToOne,
     /// `group_left(...)`: the left side may have several series per match.
-    OneToMany,
-    /// `group_right(...)`: the right side may have several series per match.
     ManyToOne,
+    /// `group_right(...)`: the right side may have several series per match.
+    OneToMany,
 }
 
 /// `on(...)`, `ignoring(...)`, `group_left(...)`, `group_right(...)`.

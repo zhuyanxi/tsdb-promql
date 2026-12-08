@@ -39,6 +39,7 @@ use crate::syntax::Expr;
 
 pub mod aggregate;
 pub mod labels;
+pub mod matching;
 pub mod signatures;
 pub mod time;
 pub mod types;
@@ -133,11 +134,43 @@ impl Analyzer {
         // (TSDB-31), and the selector time ranges follow (TSDB-33).
         let ty = types::infer(expr, signatures::standard())?;
         validate_aggregates(expr)?;
+        validate_matching(expr)?;
         Ok(AnalyzedQuery {
             params,
             expr: expr.clone(),
             ty,
         })
+    }
+}
+
+/// Runs [`matching::validate`] on every binary expression in the tree.
+fn validate_matching(expr: &Expr) -> Result<()> {
+    match &expr.kind {
+        crate::syntax::expr::ExprKind::Binary(binary) => {
+            let lhs = types::infer(&binary.lhs, signatures::standard())?.value;
+            let rhs = types::infer(&binary.rhs, signatures::standard())?.value;
+            matching::validate(binary, lhs, rhs)?;
+            validate_matching(&binary.lhs)?;
+            validate_matching(&binary.rhs)
+        }
+        crate::syntax::expr::ExprKind::Unary(unary) => validate_matching(&unary.expr),
+        crate::syntax::expr::ExprKind::Paren(inner) => validate_matching(inner),
+        crate::syntax::expr::ExprKind::Call(call) => {
+            for argument in &call.args {
+                validate_matching(argument)?;
+            }
+            Ok(())
+        }
+        crate::syntax::expr::ExprKind::Aggregate(aggregate) => {
+            if let Some(param) = &aggregate.param {
+                validate_matching(param)?;
+            }
+            validate_matching(&aggregate.expr)
+        }
+        crate::syntax::expr::ExprKind::Matrix(matrix) => validate_matching(&matrix.expr),
+        crate::syntax::expr::ExprKind::Subquery(subquery) => validate_matching(&subquery.expr),
+        crate::syntax::expr::ExprKind::Modified(modified) => validate_matching(&modified.expr),
+        _ => Ok(()),
     }
 }
 
