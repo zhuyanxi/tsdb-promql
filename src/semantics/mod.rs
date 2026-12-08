@@ -37,6 +37,7 @@ use std::fmt;
 use crate::error::Result;
 use crate::syntax::Expr;
 
+pub mod aggregate;
 pub mod labels;
 pub mod signatures;
 pub mod time;
@@ -128,9 +129,10 @@ impl Analyzer {
     /// errors, invalid groupings, and the label rules, all reported before any
     /// data is read.
     pub fn analyze(&self, expr: &Expr, params: QueryParams) -> Result<AnalyzedQuery> {
-        // Type inference is the first analysis pass; the label rules, the selector time
-        // ranges and the grouping checks follow (TSDB-29 … TSDB-33).
+        // Type inference is the first pass; the aggregation rules run over the same tree
+        // (TSDB-31), and the selector time ranges follow (TSDB-33).
         let ty = types::infer(expr, signatures::standard())?;
+        validate_aggregates(expr)?;
         Ok(AnalyzedQuery {
             params,
             expr: expr.clone(),
@@ -139,16 +141,35 @@ impl Analyzer {
     }
 }
 
-/// Time semantics: the one place windows, lookback, `offset`, `@` and the step
-/// grid are allowed to be expressed.
-///
-/// Prometheus' rules are short and easy to get subtly wrong, which is why they get
-/// their own module and their own boundary tests (TSDB-29):
-///
-/// * a range selector reads `(t - range, t]` — open on the left, closed on the
-///   right, so a sample exactly `range` old is *not* in the window;
-/// * an instant lookup reads `(t - lookback, t]` for the same reason;
-/// * `offset` shifts the reference time, `@` pins it, and `@` is applied first.
+/// Runs [`aggregate::validate`] on every aggregation in the tree.
+fn validate_aggregates(expr: &Expr) -> Result<()> {
+    match &expr.kind {
+        crate::syntax::expr::ExprKind::Aggregate(aggregate) => {
+            aggregate::validate(aggregate, signatures::standard())?;
+            if let Some(param) = &aggregate.param {
+                validate_aggregates(param)?;
+            }
+            validate_aggregates(&aggregate.expr)
+        }
+        crate::syntax::expr::ExprKind::Unary(unary) => validate_aggregates(&unary.expr),
+        crate::syntax::expr::ExprKind::Binary(binary) => {
+            validate_aggregates(&binary.lhs)?;
+            validate_aggregates(&binary.rhs)
+        }
+        crate::syntax::expr::ExprKind::Paren(inner) => validate_aggregates(inner),
+        crate::syntax::expr::ExprKind::Call(call) => {
+            for argument in &call.args {
+                validate_aggregates(argument)?;
+            }
+            Ok(())
+        }
+        crate::syntax::expr::ExprKind::Matrix(matrix) => validate_aggregates(&matrix.expr),
+        crate::syntax::expr::ExprKind::Subquery(subquery) => validate_aggregates(&subquery.expr),
+        crate::syntax::expr::ExprKind::Modified(modified) => validate_aggregates(&modified.expr),
+        _ => Ok(()),
+    }
+}
+
 impl fmt::Display for QueryParams {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.is_instant() {
@@ -189,6 +210,21 @@ mod tests {
         assert_eq!(backwards.steps(), 0);
         let zero_step = QueryParams::range(0, 60_000, 0, 300_000);
         assert_eq!(zero_step.steps(), 0);
+    }
+
+    #[test]
+    fn analysis_validates_the_aggregations_it_walks_past() {
+        // `sum(topk(NaN, x))` is well typed and still wrong; the nesting is the point.
+        let expr = crate::syntax::parser::parse("sum(topk(NaN, x))").expect("parses");
+        let error = Analyzer
+            .analyze(&expr, QueryParams::instant(0, 300_000))
+            .unwrap_err();
+        assert_eq!(error.to_string(), "invalid query: Parameter value is NaN");
+
+        let expr = crate::syntax::parser::parse("sum by (job) (rate(x[5m]))").expect("parses");
+        assert!(Analyzer
+            .analyze(&expr, QueryParams::instant(0, 300_000))
+            .is_ok());
     }
 
     #[test]

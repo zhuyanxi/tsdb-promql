@@ -541,13 +541,16 @@ add(
         "语料里有 `topk(NaN,...)` 这类必须失败的用例；旧实现在执行期才 cast，行为不一致。"
     ),
     normal=["Given `sum by (job) (x)`，When 校验，Then 通过", "Given `topk(5, x)`，When 校验，Then 参数为标量"],
-    edge=["Given `topk(NaN, x)`，When 校验，Then Semantic 错误", "Given `quantile(1.5, x)`，When 校验，Then Semantic 错误"],
+    edge=[
+        "Given `topk(NaN, x)`，When 校验，Then Semantic 错误（上游消息 `Parameter value is NaN`）",
+        "Given `quantile(1.5, x)`，When 校验，Then **通过** —— 上游返回 +Inf 并告警，不是错误",
+    ],
     error=["Given 分组标签不存在，When 校验，Then 通过（允许空分组）但记录提示"],
     nfr=["Given 100 个分组，When 校验，Then <1ms"],
     in_scope=["参数类型与范围", "分组合法性", "基数上限配置"],
     out_scope=["运行时基数控制（TSDB-75）"],
     docs=["`src/eval/aggregate.rs` 现有校验"],
-    deps=["TSDB-30"], points=5, priority="Highest", sprint="S4",
+    deps=["TSDB-30"], points=5, priority="Highest", sprint="S4", done=True, commit="PENDING",
 )
 
 add(

@@ -768,8 +768,8 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 - [ ] **正常流程**：Given `sum by (job) (x)`，When 校验，Then 通过
 - [ ] **正常流程**：Given `topk(5, x)`，When 校验，Then 参数为标量
-- [ ] **边界条件**：Given `topk(NaN, x)`，When 校验，Then Semantic 错误
-- [ ] **边界条件**：Given `quantile(1.5, x)`，When 校验，Then Semantic 错误
+- [ ] **边界条件**：Given `topk(NaN, x)`，When 校验，Then Semantic 错误（上游消息 `Parameter value is NaN`）
+- [ ] **边界条件**：Given `quantile(1.5, x)`，When 校验，Then **通过** —— 上游返回 +Inf 并告警，不是错误
 - [ ] **异常与权限**：Given 分组标签不存在，When 校验，Then 通过（允许空分组）但记录提示
 - [ ] **非功能要求**：Given 100 个分组，When 校验，Then <1ms
 
