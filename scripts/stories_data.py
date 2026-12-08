@@ -529,7 +529,7 @@ add(
     in_scope=["规则表", "应用点", "§5.2 六条规则的测试"],
     out_scope=["MetricQL 的 `keep_metric_names` 扩展"],
     docs=["`docs/compatibility.md` §5.2"],
-    deps=["TSDB-27"], points=5, priority="Highest", sprint="S3",
+    deps=["TSDB-27"], points=5, priority="Highest", sprint="S3", done=True, commit="1cdd60c",
 )
 
 add(

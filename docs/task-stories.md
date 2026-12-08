@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：15 / 71 个事项已完成（63 / 360 点）。**
+**进度：16 / 71 个事项已完成（68 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -53,7 +53,7 @@
 | 12 | TSDB-27 | Story | 类型系统与样本种类 | Highest | 5 | S2 | TSDB-22 | ✅ |
 | 13 | TSDB-28 | Story | 函数签名表（91 项） | Highest | 8 | S3 | TSDB-27 | ✅ |
 | 14 | TSDB-29 | Story | 选择器物理时间区间 | Highest | 8 | S3 | TSDB-27 | ✅ |
-| 15 | TSDB-30 | Story | 标签规则集中化 | Highest | 5 | S3 | TSDB-27 | ⬜ |
+| 15 | TSDB-30 | Story | 标签规则集中化 | Highest | 5 | S3 | TSDB-27 | ✅ |
 | 16 | TSDB-31 | Story | 聚合与分组校验 | Highest | 5 | S4 | TSDB-30 | ⬜ |
 | 17 | TSDB-32 | Story | 二元算子语义 | Highest | 5 | S4 | TSDB-30 | ⬜ |
 | 18 | TSDB-33 | Task | 语义 golden 测试集 | Highest | 5 | S4 | TSDB-29, TSDB-30 | ⬜ |
@@ -711,7 +711,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP3 | Highest | 5 | S3 | #TSDB-27 | ⬜ 未完成 |
+| Story | EP3 | Highest | 5 | S3 | #TSDB-27 | ✅ 已完成（`1cdd60c`） |
 
 #### 1. 用户故事
 
@@ -725,12 +725,12 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `rate(x[5m])`，When 取结果标签，Then 不含 `__name__`
-- [ ] **正常流程**：Given `last_over_time`，When 取标签，Then 保留名字
-- [ ] **边界条件**：Given `__type__`/`__unit__`，When 丢名，Then 一并丢弃
-- [ ] **边界条件**：Given 序列化重复标签，When 校验，Then Semantic 错误
-- [ ] **异常与权限**：Given `label_replace` 目标名为 `\xff`，When 校验，Then 拒绝
-- [ ] **非功能要求**：Given 1k 序列，When 应用规则，Then 开销 <5% 查询时间
+- [x] **正常流程**：Given `rate(x[5m])`，When 取结果标签，Then 不含 `__name__`
+- [x] **正常流程**：Given `last_over_time`，When 取标签，Then 保留名字
+- [x] **边界条件**：Given `__type__`/`__unit__`，When 丢名，Then 一并丢弃
+- [x] **边界条件**：Given 序列化重复标签，When 校验，Then Semantic 错误
+- [x] **异常与权限**：Given `label_replace` 目标名为 `\xff`，When 校验，Then 拒绝
+- [x] **非功能要求**：Given 1k 序列，When 应用规则，Then 开销 <5% 查询时间
 
 #### 4. 范围界定
 

@@ -176,7 +176,7 @@ As 查询引擎开发者, I want 把丢名集合、重复 label set、absent 标
 - 边界条件: Given `__type__`/`__unit__`，When 丢名，Then 一并丢弃
 - 边界条件: Given 序列化重复标签，When 校验，Then Semantic 错误
 - 异常与权限: Given `label_replace` 目标名为 `\xff`，When 校验，Then 拒绝
-- 非功能要求: Given 1k 序列，When 应用规则，Then 开销 <5% 查询时间",Highest,5,EP3,EP3,S3,semantics,TSDB-27,Backlog
+- 非功能要求: Given 1k 序列，When 应用规则，Then 开销 <5% 查询时间",Highest,5,EP3,EP3,S3,"semantics,done",TSDB-27,Done
 ,Story,[TSDB-31] 聚合与分组校验,,"语料里有 `topk(NaN,...)` 这类必须失败的用例；旧实现在执行期才 cast，行为不一致。
 
 As 查询引擎开发者, I want 在分析期校验 by/without 的标签合法性、topk/quantile 参数与分组基数上限, so that 明显错误的聚合不会进入执行阶段浪费内存.","- 正常流程: Given `sum by (job) (x)`，When 校验，Then 通过
