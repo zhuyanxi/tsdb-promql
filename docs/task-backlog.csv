@@ -168,7 +168,7 @@ As 查询引擎开发者, I want 一次性算出一个 selector 需要读取的 
 - 边界条件: Given `offset 5m`，When 计算，Then 参考时刻整体后移
 - 边界条件: Given `@ 100`，When 计算，Then 参考时刻固定
 - 异常与权限: Given `@` 超出可表示范围，When 计算，Then Semantic 错误
-- 非功能要求: Given 20k selector，When 计算，Then <1ms",Highest,8,EP3,EP3,S3,semantics,TSDB-27,Backlog
+- 非功能要求: Given 20k selector，When 计算，Then <1ms",Highest,8,EP3,EP3,S3,"semantics,done",TSDB-27,Done
 ,Story,[TSDB-30] 标签规则集中化,,"`docs/compatibility.md` §5.2 记录的 6 条规则里有 2 条曾让语料出现 73 例失败；它们现在散落在各函数实现中，改一处容易漏另一处。
 
 As 查询引擎开发者, I want 把丢名集合、重复 label set、absent 标签来源、label_replace 目标名校验集中实现, so that 规则只写一次，两后端与测试引用同一份定义.","- 正常流程: Given `rate(x[5m])`，When 取结果标签，Then 不含 `__name__`

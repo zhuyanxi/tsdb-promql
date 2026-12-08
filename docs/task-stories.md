@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：14 / 71 个事项已完成（55 / 360 点）。**
+**进度：15 / 71 个事项已完成（63 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -52,7 +52,7 @@
 | 11 | TSDB-25 | Task | 语料 763 条表达式解析门禁 | Highest | 2 | S2 | TSDB-24 | ✅ |
 | 12 | TSDB-27 | Story | 类型系统与样本种类 | Highest | 5 | S2 | TSDB-22 | ✅ |
 | 13 | TSDB-28 | Story | 函数签名表（91 项） | Highest | 8 | S3 | TSDB-27 | ✅ |
-| 14 | TSDB-29 | Story | 选择器物理时间区间 | Highest | 8 | S3 | TSDB-27 | ⬜ |
+| 14 | TSDB-29 | Story | 选择器物理时间区间 | Highest | 8 | S3 | TSDB-27 | ✅ |
 | 15 | TSDB-30 | Story | 标签规则集中化 | Highest | 5 | S3 | TSDB-27 | ⬜ |
 | 16 | TSDB-31 | Story | 聚合与分组校验 | Highest | 5 | S4 | TSDB-30 | ⬜ |
 | 17 | TSDB-32 | Story | 二元算子语义 | Highest | 5 | S4 | TSDB-30 | ⬜ |
@@ -671,7 +671,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP3 | Highest | 8 | S3 | #TSDB-27 | ⬜ 未完成 |
+| Story | EP3 | Highest | 8 | S3 | #TSDB-27 | ✅ 已完成（`1ff2822`） |
 
 #### 1. 用户故事
 
@@ -685,12 +685,12 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given instant 查询 `at 14m` 与 lookback 5m，When 计算区间，Then 左端为开区间
-- [ ] **正常流程**：Given range 查询 11 步，When 计算，Then 只读一段连续区间
-- [ ] **边界条件**：Given `offset 5m`，When 计算，Then 参考时刻整体后移
-- [ ] **边界条件**：Given `@ 100`，When 计算，Then 参考时刻固定
-- [ ] **异常与权限**：Given `@` 超出可表示范围，When 计算，Then Semantic 错误
-- [ ] **非功能要求**：Given 20k selector，When 计算，Then <1ms
+- [x] **正常流程**：Given instant 查询 `at 14m` 与 lookback 5m，When 计算区间，Then 左端为开区间
+- [x] **正常流程**：Given range 查询 11 步，When 计算，Then 只读一段连续区间
+- [x] **边界条件**：Given `offset 5m`，When 计算，Then 参考时刻整体后移
+- [x] **边界条件**：Given `@ 100`，When 计算，Then 参考时刻固定
+- [x] **异常与权限**：Given `@` 超出可表示范围，When 计算，Then Semantic 错误
+- [x] **非功能要求**：Given 20k selector，When 计算，Then <1ms
 
 #### 4. 范围界定
 

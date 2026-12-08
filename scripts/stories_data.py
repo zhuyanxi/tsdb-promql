@@ -510,7 +510,7 @@ add(
     in_scope=["窗口/ lookback / offset / @ / subquery", "边界表测试"],
     out_scope=["实际读块（source 层）"],
     docs=["`docs/compatibility.md` §5.3", "上游 `getTimeRangesForSelector`"],
-    deps=["TSDB-27"], points=8, priority="Highest", sprint="S3",
+    deps=["TSDB-27"], points=8, priority="Highest", sprint="S3", done=True, commit="1ff2822",
 )
 
 add(
