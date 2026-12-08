@@ -1,5 +1,5 @@
 LogicalPlan v1
-  Aggregate sum without (instance)
+  Aggregate sum without (instance) pushdown=true
     Extrapolate rate
       RangeWindow 300000ms
         Scan x window=range 300000ms read=[300001, 600001) id=0

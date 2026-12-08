@@ -146,6 +146,13 @@ pub struct Aggregate {
     pub param: Option<Box<LogicalPlan>>,
     /// What is being aggregated.
     pub input: Box<LogicalPlan>,
+    /// True when the grouping can be computed as partial results and merged.
+    ///
+    /// Set by [`mark_pushdown`]; the executor may compute one partial aggregate per read
+    /// chunk and merge them instead of materialising every sample first. Only operations
+    /// that are associative *and* whose partial results are enough to merge are marked —
+    /// see [`PUSHABLE`].
+    pub pushdown: bool,
 }
 
 /// A window that groups raw samples per step.
@@ -171,6 +178,26 @@ pub struct Extrapolate {
     /// The window being extrapolated over.
     pub input: Box<LogicalPlan>,
 }
+
+/// The aggregations whose partial results can be merged into the full answer.
+///
+/// `sum`, `count`, `min`, `max` and `group` are associative and need nothing but their own
+/// partial values. The others are deliberately absent:
+///
+/// * `avg` needs a sum *and* a count, which is two partials pretending to be one;
+/// * `stddev`/`stdvar` need count, sum and sum of squares;
+/// * `topk`/`bottomk`/`limitk`/`limit_ratio` need the whole input to know which values win;
+/// * `quantile` and `count_values` need the distribution, not a summary.
+///
+/// A rule that pushed one of those would return a plausible, wrong answer — the failure
+/// mode this whitelist exists to prevent.
+pub const PUSHABLE: &[AggregateOp] = &[
+    AggregateOp::Sum,
+    AggregateOp::Count,
+    AggregateOp::Min,
+    AggregateOp::Max,
+    AggregateOp::Group,
+];
 
 /// The extrapolations that a window can be folded by.
 ///
@@ -391,8 +418,9 @@ impl LogicalPlan {
                     )
                 };
                 out.push_str(&format!(
-                    "{pad}Aggregate {}{grouping}\n",
-                    aggregate.op.as_str()
+                    "{pad}Aggregate {}{grouping} pushdown={}\n",
+                    aggregate.op.as_str(),
+                    aggregate.pushdown
                 ));
                 if let Some(param) = &aggregate.param {
                     param.write_explain(out, depth + 1);
@@ -481,6 +509,7 @@ fn matching_text(matching: &VectorMatching) -> String {
 pub fn optimise(plan: LogicalPlan) -> LogicalPlan {
     let plan = project(plan, None);
     let plan = fold_constants(plan);
+    let plan = mark_pushdown(plan);
     assign_scan_ids(plan)
 }
 
@@ -533,6 +562,7 @@ pub fn fold_constants(plan: LogicalPlan) -> LogicalPlan {
             grouping: aggregate.grouping,
             param: aggregate.param.map(|param| Box::new(fold_constants(*param))),
             input: Box::new(fold_constants(*aggregate.input)),
+            pushdown: aggregate.pushdown,
         }),
         LogicalPlan::RangeWindow(window) => LogicalPlan::RangeWindow(RangeWindow {
             range_ms: window.range_ms,
@@ -591,6 +621,86 @@ fn fold_binary(op: BinaryOp, return_bool: bool, left: f64, right: f64) -> Option
     Some(value)
 }
 
+/// Marks the aggregations that can be computed as mergeable partials.
+///
+/// Two conditions, both conservative:
+///
+/// 1. the operator is in [`PUSHABLE`];
+/// 2. everything between the aggregation and its scans is a linear chain — a window, an
+///    extrapolation, a call, a unary operator. A [`Binary`] in there means the aggregation
+///    is grouping the *result* of a join, which has no per-chunk partial to merge.
+///
+/// The second rule is the one the story's edge case is about: `sum(x + y)` must not be
+/// pushed, because each chunk would have to join before it could sum.
+pub fn mark_pushdown(plan: LogicalPlan) -> LogicalPlan {
+    match plan {
+        LogicalPlan::Aggregate(aggregate) => {
+            let input = mark_pushdown(*aggregate.input);
+            let pushdown = PUSHABLE.contains(&aggregate.op) && is_linear(&input);
+            LogicalPlan::Aggregate(Aggregate {
+                op: aggregate.op,
+                grouping: aggregate.grouping,
+                param: aggregate.param.map(|param| Box::new(mark_pushdown(*param))),
+                input: Box::new(input),
+                pushdown,
+            })
+        }
+        LogicalPlan::Unary(unary) => LogicalPlan::Unary(Unary {
+            op: unary.op,
+            input: Box::new(mark_pushdown(*unary.input)),
+        }),
+        LogicalPlan::Binary(binary) => LogicalPlan::Binary(Binary {
+            op: binary.op,
+            lhs: Box::new(mark_pushdown(*binary.lhs)),
+            rhs: Box::new(mark_pushdown(*binary.rhs)),
+            return_bool: binary.return_bool,
+            matching: binary.matching,
+        }),
+        LogicalPlan::Call(call) => LogicalPlan::Call(Call {
+            func: call.func,
+            args: call.args.into_iter().map(mark_pushdown).collect(),
+            drops_metric_name: call.drops_metric_name,
+        }),
+        LogicalPlan::RangeWindow(window) => LogicalPlan::RangeWindow(RangeWindow {
+            range_ms: window.range_ms,
+            input: Box::new(mark_pushdown(*window.input)),
+        }),
+        LogicalPlan::Extrapolate(extrapolate) => LogicalPlan::Extrapolate(Extrapolate {
+            kind: extrapolate.kind,
+            input: Box::new(mark_pushdown(*extrapolate.input)),
+        }),
+        LogicalPlan::Subquery(subquery) => LogicalPlan::Subquery(Subquery {
+            input: Box::new(mark_pushdown(*subquery.input)),
+            range_ms: subquery.range_ms,
+            step_ms: subquery.step_ms,
+            offset_ms: subquery.offset_ms,
+            at: subquery.at,
+        }),
+        LogicalPlan::Scan(_) | LogicalPlan::Number(_) | LogicalPlan::String(_) => plan,
+    }
+}
+
+/// True when a subtree is a chain from scans with nothing that has to look at two sides.
+fn is_linear(plan: &LogicalPlan) -> bool {
+    match plan {
+        LogicalPlan::Scan(_) | LogicalPlan::Number(_) | LogicalPlan::String(_) => true,
+        LogicalPlan::Unary(unary) => is_linear(&unary.input),
+        LogicalPlan::Call(call) => call.args.iter().all(is_linear),
+        LogicalPlan::RangeWindow(window) => is_linear(&window.input),
+        LogicalPlan::Extrapolate(extrapolate) => is_linear(&extrapolate.input),
+        LogicalPlan::Aggregate(aggregate) => {
+            is_linear(&aggregate.input)
+                && aggregate
+                    .param
+                    .as_ref()
+                    .is_none_or(|param| is_linear(param))
+        }
+        // A join needs both sides before it can produce a value, and a subquery rebuilds
+        // its own grid: neither has a per-chunk partial to merge.
+        LogicalPlan::Binary(_) | LogicalPlan::Subquery(_) => false,
+    }
+}
+
 /// Gives every distinct read one id, so a plan can fetch it once.
 fn assign_scan_ids(plan: LogicalPlan) -> LogicalPlan {
     let mut ids: HashMap<String, u32> = HashMap::new();
@@ -626,6 +736,7 @@ fn assign(plan: LogicalPlan, ids: &mut HashMap<String, u32>) -> LogicalPlan {
             grouping: aggregate.grouping,
             param: aggregate.param.map(|param| Box::new(assign(*param, ids))),
             input: Box::new(assign(*aggregate.input, ids)),
+            pushdown: aggregate.pushdown,
         }),
         LogicalPlan::RangeWindow(window) => LogicalPlan::RangeWindow(RangeWindow {
             range_ms: window.range_ms,
@@ -682,6 +793,7 @@ fn project(plan: LogicalPlan, needed: Option<Vec<String>>) -> LogicalPlan {
                     Box::new(project(*param, None))
                 }),
                 input: Box::new(project(*aggregate.input, needed)),
+                pushdown: aggregate.pushdown,
             })
         }
         // These pass the label set through unchanged.
@@ -857,6 +969,7 @@ fn lower(
                 .map(|param| lower(param, scans).map(Box::new))
                 .transpose()?,
             input: Box::new(lower(&aggregate.expr, scans)?),
+            pushdown: false,
         })),
         ExprKind::Error => Err(Error::Unsupported(
             "planning a tree that contains a node the parser could not build (Jira TSDB-23)"
@@ -1125,10 +1238,22 @@ mod tests {
         let plain_lines: Vec<&str> = plain_text.lines().collect();
         let optimised_lines: Vec<&str> = optimised_text.lines().collect();
         assert_eq!(plain_lines.len(), optimised_lines.len(), "no line was added");
+        // The optimiser may only change its recorded decisions (`projection=`,
+        // `pushdown=`); everything else must be identical line for line.
+        let without_decisions = |line: &str| -> String {
+            line.split(" projection=")
+                .next()
+                .unwrap_or(line)
+                .split(" pushdown=")
+                .next()
+                .unwrap_or(line)
+                .to_string()
+        };
         for (before, after) in plain_lines.iter().zip(&optimised_lines) {
-            assert!(
-                after.starts_with(before),
-                "a line changed in more than its projection: {before:?} -> {after:?}"
+            assert_eq!(
+                without_decisions(before),
+                without_decisions(after),
+                "a line changed in more than an optimiser decision: {before:?} -> {after:?}"
             );
         }
     }
@@ -1223,6 +1348,93 @@ mod tests {
             }
             _ => None,
         }
+    }
+
+    #[test]
+    fn a_mergeable_aggregation_over_a_linear_chain_is_marked_pushable() {
+        // The whitelist: associative operations whose partials are enough to merge.
+        for text in [
+            "sum by (job) (rate(x[5m]))",
+            "count by (job) (x)",
+            "min(y) by (instance)",
+            "max(x)",
+            "group by (job) (x)",
+        ] {
+            let plan = plan_of(text);
+            let LogicalPlan::Aggregate(aggregate) = &plan else {
+                panic!("expected an aggregate: {text}");
+            };
+            assert!(aggregate.pushdown, "{text} should be pushable");
+        }
+    }
+
+    #[test]
+    fn an_aggregation_whose_partials_cannot_merge_is_not_pushable() {
+        for text in [
+            "avg(x)",
+            "stddev(x)",
+            "stdvar(x)",
+            "topk(3, x)",
+            "quantile(0.9, x)",
+            r#"count_values("code", x)"#,
+        ] {
+            let plan = plan_of(text);
+            let LogicalPlan::Aggregate(aggregate) = &plan else {
+                panic!("expected an aggregate: {text}");
+            };
+            assert!(!aggregate.pushdown, "{text} must not be pushed");
+        }
+    }
+
+    #[test]
+    fn an_aggregation_over_a_join_is_not_pushable() {
+        // The story's edge case: `sum(x + y)` has to join before it can sum, so there is
+        // no per-chunk partial to merge.
+        let plan = plan_of("sum(x + y)");
+        let LogicalPlan::Aggregate(aggregate) = &plan else {
+            panic!("expected an aggregate, got {plan:?}");
+        };
+        assert!(!aggregate.pushdown);
+
+        // The same aggregation over a plain read is pushable: the rule is about the input,
+        // not about the shape of the query as a whole.
+        let plan = plan_of("sum(x) + y");
+        let LogicalPlan::Binary(binary) = &plan else {
+            panic!("expected a binary");
+        };
+        let LogicalPlan::Aggregate(aggregate) = binary.lhs.as_ref() else {
+            panic!("expected an aggregate on the left");
+        };
+        assert!(aggregate.pushdown);
+    }
+
+    #[test]
+    fn an_aggregation_over_a_subquery_is_not_pushable() {
+        let plan = plan_of("sum(last_over_time(x[5m:1m]))");
+        let LogicalPlan::Aggregate(aggregate) = &plan else {
+            panic!("expected an aggregate, got {plan:?}");
+        };
+        assert!(
+            !aggregate.pushdown,
+            "a subquery rebuilds its own grid, so there is no chunk to merge"
+        );
+    }
+
+    #[test]
+    fn turning_pushdown_off_leaves_the_plan_structurally_identical() {
+        // The value-level differential belongs to the executor (EP5); what can be checked
+        // now is that the decision changes nothing but itself, so a wrong result cannot
+        // come from the plan shape.
+        let expr = parse("sum by (job) (rate(x[5m])) + y").expect("parses");
+        let analysed = Analyzer
+            .analyze(&expr, QueryParams::instant(600_000, 300_000))
+            .expect("analyses");
+
+        let without = Planner.plan_unoptimised(&analysed).expect("plans");
+        let with = Planner.plan(&analysed).expect("plans");
+        assert_eq!(without.node_count(), with.node_count());
+        assert_eq!(with.explain().matches("pushdown=true").count(), 1);
+        assert_eq!(without.explain().matches("pushdown=false").count(), 1);
     }
 
     #[test]
