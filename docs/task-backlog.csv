@@ -205,7 +205,7 @@ As 查询引擎开发者, I want 定义不含 Arrow/DataFusion 的逻辑 IR，�
 - 边界条件: Given `sum by (job)`，When 建计划，Then 分组信息在节点上而非标签里
 - 边界条件: Given 空计划，When 渲染，Then 明确标记未构建
 - 异常与权限: Given 未知算子，When 构造，Then 编译期穷尽检查报错
-- 非功能要求: Given 1k 节点的计划，When 克隆，Then 不复制列数据（仅结构）",Highest,8,EP4,EP4,S4,plan,TSDB-29,Backlog
+- 非功能要求: Given 1k 节点的计划，When 克隆，Then 不复制列数据（仅结构）",Highest,8,EP4,EP4,S4,"plan,done",TSDB-29,Done
 ,Story,[TSDB-35] AST → LogicalPlan 构建器,,"这是编译器的中枢：它之前是语法与语义，之后是两个后端。它出错会同时污染两条路径。
 
 As 查询引擎开发者, I want 把分析后的表达式降为逻辑计划，并保持时间语义显式, so that 每种 PromQL 构造都有唯一的计划形态，后端不必再解析 AST.","- 正常流程: Given 语料任一可解析查询，When 建计划，Then 要么产出计划要么给出明确拒绝
@@ -217,7 +217,7 @@ As 查询引擎开发者, I want 把分析后的表达式降为逻辑计划，�
 As 平台/存储开发者, I want 把时间区间下推到 Scan，并只读取结果需要的标签列, so that 高基数查询不再为无关序列与无关标签付出解码成本.","- 正常流程: Given `{job=""api""}`，When 优化，Then 计划只读一半序列
 - 边界条件: Given 选择器只用于过滤而不输出，When 优化，Then 该标签列不进入结果
 - 异常与权限: Given 剪枝导致空结果，When 执行，Then 语义与未剪枝一致
-- 非功能要求: Given 20k 序列，When 剪枝生效，Then 序列读取数下降 ≥40% 且总耗时下降",High,5,EP4,EP4,S5,plan,TSDB-35,Backlog
+- 非功能要求: Given 20k 序列，When 剪枝生效，Then 序列读取数下降 ≥40% 且总耗时下降",High,5,EP4,EP4,S5,"plan,done",TSDB-35,Done
 ,Story,[TSDB-37] 步长网格折叠与常量折叠,,"语料里 `scalar(foo)`、`quantile(scalar(foo), x)` 这类构造会把标量参数每步重算；现有实现已经踩过一次（需要 `unwrap_parens` 与标量参数求值），说明这类折叠有价值。
 
 As 查询引擎开发者, I want 合并重复 step、折叠纯标量表达式、消除未使用列, so that `1+2` 不会在 11 个 step 上重复计算，重复网格也不会重复读块.","- 正常流程: Given `x + 2*3`，When 优化，Then `2*3` 在计划期求值为 6

@@ -609,7 +609,7 @@ add(
     in_scope=["节点集", "schema 描述", "渲染接口"],
     out_scope=["优化规则（TSDB-36..38）", "物理算子"],
     docs=["`docs/research-promql-engine.md` §2.3"],
-    deps=["TSDB-29"], points=8, priority="Highest", sprint="S4",
+    deps=["TSDB-29"], points=8, priority="Highest", sprint="S4", done=True, commit="27665f6",
 )
 
 add(
@@ -646,7 +646,7 @@ add(
     in_scope=["时间下推", "标签投影", "等价性测试"],
     out_scope=["索引级 postings 优化（属于 blockset）"],
     docs=["`docs/performance.md` §5"],
-    deps=["TSDB-35"], points=5, priority="High", sprint="S5",
+    deps=["TSDB-35"], points=5, priority="High", sprint="S5", done=True, commit="27665f6",
 )
 
 add(

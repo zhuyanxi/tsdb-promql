@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：20 / 71 个事项已完成（91 / 360 点）。**
+**进度：22 / 71 个事项已完成（104 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -57,7 +57,7 @@
 | 16 | TSDB-31 | Story | 聚合与分组校验 | Highest | 5 | S4 | TSDB-30 | ✅ |
 | 17 | TSDB-32 | Story | 二元算子语义 | Highest | 5 | S4 | TSDB-30 | ✅ |
 | 18 | TSDB-33 | Task | 语义 golden 测试集 | Highest | 5 | S4 | TSDB-29, TSDB-30 | ✅ |
-| 19 | TSDB-34 | Story | LogicalPlan IR 定义 | Highest | 8 | S4 | TSDB-29 | ⬜ |
+| 19 | TSDB-34 | Story | LogicalPlan IR 定义 | Highest | 8 | S4 | TSDB-29 | ✅ |
 | 20 | TSDB-35 | Story | AST → LogicalPlan 构建器 | Highest | 8 | S5 | TSDB-34 | ✅ |
 | 21 | TSDB-40 | Story | 批格式与流协议 | Highest | 5 | S5 | TSDB-34 | ⬜ |
 | 22 | TSDB-41 | Story | Scan 算子与分区 | Highest | 8 | S6 | TSDB-40 | ⬜ |
@@ -77,7 +77,7 @@
 | 36 | TSDB-70 | Task | 语料版本与 provenance | Highest | 2 | S2 | TSDB-67 | ⬜ |
 | 37 | TSDB-16 | Spike | 单 crate 模块 vs 多 crate 工作区（时间盒 2 天） | High | 2 | S0 | — | ⬜ |
 | 38 | TSDB-23 | Story | 位置区间与多错误恢复 | High | 3 | S2 | TSDB-22 | ✅ |
-| 39 | TSDB-36 | Story | 选择器剪枝与投影裁剪 | High | 5 | S5 | TSDB-35 | ⬜ |
+| 39 | TSDB-36 | Story | 选择器剪枝与投影裁剪 | High | 5 | S5 | TSDB-35 | ✅ |
 | 40 | TSDB-37 | Story | 步长网格折叠与常量折叠 | High | 5 | S5 | TSDB-35 | ⬜ |
 | 41 | TSDB-39 | Task | 计划渲染与快照测试 | High | 3 | S5 | TSDB-35 | ⬜ |
 | 42 | TSDB-45b | Story | 函数新增（38 项缺失） | High | 8 | backlog | TSDB-45a | ⬜ |
@@ -874,7 +874,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP4 | Highest | 8 | S4 | #TSDB-29 | ⬜ 未完成 |
+| Story | EP4 | Highest | 8 | S4 | #TSDB-29 | ✅ 已完成（`27665f6`） |
 
 #### 1. 用户故事
 
@@ -888,11 +888,11 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `rate(x[5m])`，When 建计划，Then 含 Scan + RangeWindow + Extrapolate 三节点
-- [ ] **边界条件**：Given `sum by (job)`，When 建计划，Then 分组信息在节点上而非标签里
-- [ ] **边界条件**：Given 空计划，When 渲染，Then 明确标记未构建
-- [ ] **异常与权限**：Given 未知算子，When 构造，Then 编译期穷尽检查报错
-- [ ] **非功能要求**：Given 1k 节点的计划，When 克隆，Then 不复制列数据（仅结构）
+- [x] **正常流程**：Given `rate(x[5m])`，When 建计划，Then 含 Scan + RangeWindow + Extrapolate 三节点
+- [x] **边界条件**：Given `sum by (job)`，When 建计划，Then 分组信息在节点上而非标签里
+- [x] **边界条件**：Given 空计划，When 渲染，Then 明确标记未构建
+- [x] **异常与权限**：Given 未知算子，When 构造，Then 编译期穷尽检查报错
+- [x] **非功能要求**：Given 1k 节点的计划，When 克隆，Then 不复制列数据（仅结构）
 
 #### 4. 范围界定
 
@@ -1658,7 +1658,7 @@ TSDB-14 已给出类别枚举与按类别聚合，报告需要把这套分类贯
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP4 | High | 5 | S5 | #TSDB-35 | ⬜ 未完成 |
+| Story | EP4 | High | 5 | S5 | #TSDB-35 | ✅ 已完成（`27665f6`） |
 
 #### 1. 用户故事
 
@@ -1672,10 +1672,10 @@ TSDB-14 已给出类别枚举与按类别聚合，报告需要把这套分类贯
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `{job="api"}`，When 优化，Then 计划只读一半序列
-- [ ] **边界条件**：Given 选择器只用于过滤而不输出，When 优化，Then 该标签列不进入结果
-- [ ] **异常与权限**：Given 剪枝导致空结果，When 执行，Then 语义与未剪枝一致
-- [ ] **非功能要求**：Given 20k 序列，When 剪枝生效，Then 序列读取数下降 ≥40% 且总耗时下降
+- [x] **正常流程**：Given `{job="api"}`，When 优化，Then 计划只读一半序列
+- [x] **边界条件**：Given 选择器只用于过滤而不输出，When 优化，Then 该标签列不进入结果
+- [x] **异常与权限**：Given 剪枝导致空结果，When 执行，Then 语义与未剪枝一致
+- [x] **非功能要求**：Given 20k 序列，When 剪枝生效，Then 序列读取数下降 ≥40% 且总耗时下降
 
 #### 4. 范围界定
 
