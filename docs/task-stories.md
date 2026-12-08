@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：23 / 71 个事项已完成（107 / 360 点）。**
+**进度：24 / 71 个事项已完成（112 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -78,7 +78,7 @@
 | 37 | TSDB-16 | Spike | 单 crate 模块 vs 多 crate 工作区（时间盒 2 天） | High | 2 | S0 | — | ⬜ |
 | 38 | TSDB-23 | Story | 位置区间与多错误恢复 | High | 3 | S2 | TSDB-22 | ✅ |
 | 39 | TSDB-36 | Story | 选择器剪枝与投影裁剪 | High | 5 | S5 | TSDB-35 | ✅ |
-| 40 | TSDB-37 | Story | 步长网格折叠与常量折叠 | High | 5 | S5 | TSDB-35 | ⬜ |
+| 40 | TSDB-37 | Story | 步长网格折叠与常量折叠 | High | 5 | S5 | TSDB-35 | ✅ |
 | 41 | TSDB-39 | Task | 计划渲染与快照测试 | High | 3 | S5 | TSDB-35 | ✅ |
 | 42 | TSDB-45b | Story | 函数新增（38 项缺失） | High | 8 | backlog | TSDB-45a | ⬜ |
 | 43 | TSDB-48 | Story | 并行调度与确定性输出 | High | 5 | backlog | TSDB-47 | ⬜ |
@@ -1697,7 +1697,7 @@ TSDB-14 已给出类别枚举与按类别聚合，报告需要把这套分类贯
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP4 | High | 5 | S5 | #TSDB-35 | ⬜ 未完成 |
+| Story | EP4 | High | 5 | S5 | #TSDB-35 | ✅ 已完成（`e96bde0`） |
 
 #### 1. 用户故事
 
@@ -1711,10 +1711,10 @@ TSDB-14 已给出类别枚举与按类别聚合，报告需要把这套分类贯
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `x + 2*3`，When 优化，Then `2*3` 在计划期求值为 6
-- [ ] **边界条件**：Given 两侧 grid 相同且相邻，When 合并，Then 只读一次
-- [ ] **异常与权限**：Given 折叠后类型改变，When 校验，Then 报内部错误（不应发生）
-- [ ] **非功能要求**：Given 折叠前后，When 差分测试，Then 结果逐值一致
+- [x] **正常流程**：Given `x + 2*3`，When 优化，Then `2*3` 在计划期求值为 6
+- [x] **边界条件**：Given 两侧 grid 相同且相邻，When 合并，Then 只读一次
+- [x] **异常与权限**：Given 折叠后类型改变，When 校验，Then 报内部错误（不应发生）
+- [x] **非功能要求**：Given 折叠前后，When 差分测试，Then 结果逐值一致
 
 #### 4. 范围界定
 

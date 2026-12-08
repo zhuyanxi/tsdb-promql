@@ -665,7 +665,7 @@ add(
     in_scope=["常量折叠", "网格合并", "列裁剪"],
     out_scope=["CSE（公共子表达式消除）"],
     docs=["`src/eval/aggregate.rs` 的标量参数处理"],
-    deps=["TSDB-35"], points=5, priority="High", sprint="S5",
+    deps=["TSDB-35"], points=5, priority="High", sprint="S5", done=True, commit="e96bde0",
 )
 
 add(

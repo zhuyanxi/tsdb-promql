@@ -223,7 +223,7 @@ As 平台/存储开发者, I want 把时间区间下推到 Scan，并只读取�
 As 查询引擎开发者, I want 合并重复 step、折叠纯标量表达式、消除未使用列, so that `1+2` 不会在 11 个 step 上重复计算，重复网格也不会重复读块.","- 正常流程: Given `x + 2*3`，When 优化，Then `2*3` 在计划期求值为 6
 - 边界条件: Given 两侧 grid 相同且相邻，When 合并，Then 只读一次
 - 异常与权限: Given 折叠后类型改变，When 校验，Then 报内部错误（不应发生）
-- 非功能要求: Given 折叠前后，When 差分测试，Then 结果逐值一致",High,5,EP4,EP4,S5,plan,TSDB-35,Backlog
+- 非功能要求: Given 折叠前后，When 差分测试，Then 结果逐值一致",High,5,EP4,EP4,S5,"plan,done",TSDB-35,Done
 ,Story,[TSDB-38] 安全聚合下推,,"实测 `rate(x[1h])` 峰值 27.8 MiB 只为产出 0.5 MiB 结果，窗口物化是内存主因；尽早聚合是最直接的缓解。
 
 As 平台/存储开发者, I want 把可下推的聚合（单指标、无二元依赖）推到 Scan 之后提前做, so that 宽序列集在进入上层前先被压缩，内存峰值下降.","- 正常流程: Given `sum by (job)`，When 优化，Then 聚合标记为可下推并在白名单内
