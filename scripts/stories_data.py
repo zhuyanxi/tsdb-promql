@@ -684,7 +684,7 @@ add(
     in_scope=["下推白名单", "开关", "等价性测试"],
     out_scope=["跨块预聚合（属于存储层物化视图）"],
     docs=["`docs/performance.md` §4.4"],
-    deps=["TSDB-35"], points=5, priority="Medium",
+    deps=["TSDB-35"], points=5, priority="Medium", done=True, commit="09bd07f",
 )
 
 add(

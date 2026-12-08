@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：24 / 71 个事项已完成（112 / 360 点）。**
+**进度：25 / 71 个事项已完成（117 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -102,7 +102,7 @@
 | 61 | TSDB-80 | Task | explain 输出 | High | 3 | backlog | TSDB-39 | ⬜ |
 | 62 | TSDB-15 | Task | 可观测性骨架 | Medium | 3 | S0 | TSDB-12 | ⬜ |
 | 63 | TSDB-26 | Task | parser 模糊测试 | Medium | 3 | S2 | TSDB-23 | ⬜ |
-| 64 | TSDB-38 | Story | 安全聚合下推 | Medium | 5 | backlog | TSDB-35 | ⬜ |
+| 64 | TSDB-38 | Story | 安全聚合下推 | Medium | 5 | backlog | TSDB-35 | ✅ |
 | 65 | TSDB-54 | Story | 内存池与并行接入 | Medium | 5 | backlog | TSDB-53 | ⬜ |
 | 66 | TSDB-64 | Story | 其余函数（8 项） | Medium | 5 | backlog | TSDB-45a | ⬜ |
 | 67 | TSDB-65 | Story | 实验语法 flag 四组 | Medium | 5 | backlog | TSDB-62 | ⬜ |
@@ -2630,7 +2630,7 @@ TSDB-14 已给出类别枚举与按类别聚合，报告需要把这套分类贯
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP4 | Medium | 5 | backlog | #TSDB-35 | ⬜ 未完成 |
+| Story | EP4 | Medium | 5 | backlog | #TSDB-35 | ✅ 已完成（`09bd07f`） |
 
 #### 1. 用户故事
 
@@ -2644,10 +2644,10 @@ TSDB-14 已给出类别枚举与按类别聚合，报告需要把这套分类贯
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `sum by (job)`，When 优化，Then 聚合标记为可下推并在白名单内
-- [ ] **边界条件**：Given 聚合上游有二元算子，When 优化，Then 不下推
-- [ ] **异常与权限**：Given 下推后结果偏差，When 差分，Then 视为 bug 并回退该规则
-- [ ] **非功能要求**：Given 关闭下推，When 运行，Then 结果完全一致
+- [x] **正常流程**：Given `sum by (job)`，When 优化，Then 聚合标记为可下推并在白名单内
+- [x] **边界条件**：Given 聚合上游有二元算子，When 优化，Then 不下推
+- [x] **异常与权限**：Given 下推后结果偏差，When 差分，Then 视为 bug 并回退该规则
+- [x] **非功能要求**：Given 关闭下推，When 运行，Then 结果完全一致
 
 #### 4. 范围界定
 
