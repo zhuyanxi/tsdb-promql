@@ -184,7 +184,7 @@ As 查询引擎开发者, I want 在分析期校验 by/without 的标签合法�
 - 边界条件: Given `topk(NaN, x)`，When 校验，Then Semantic 错误（上游消息 `Parameter value is NaN`）
 - 边界条件: Given `quantile(1.5, x)`，When 校验，Then **通过** —— 上游返回 +Inf 并告警，不是错误
 - 异常与权限: Given 分组标签不存在，When 校验，Then 通过（允许空分组）但记录提示
-- 非功能要求: Given 100 个分组，When 校验，Then <1ms",Highest,5,EP3,EP3,S4,semantics,TSDB-30,Backlog
+- 非功能要求: Given 100 个分组，When 校验，Then <1ms",Highest,5,EP3,EP3,S4,"semantics,done",TSDB-30,Done
 ,Story,[TSDB-32] 二元算子语义,,"二元与集合算子在当前实现里完全缺失（语料统计：binary operators 308 例）。这是‘能不能用’的分水岭：没有它，`a / b` 都跑不了。
 
 As 查询引擎开发者, I want 定义 cardinality 匹配、on/ignoring、group_left/right 与 bool 修饰的语义, so that 语料里 308 个二元相关用例有明确实现依据，而不是边写边猜.","- 正常流程: Given `a / on(job) b`，When 分析，Then 记录匹配标签

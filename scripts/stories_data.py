@@ -550,7 +550,7 @@ add(
     in_scope=["参数类型与范围", "分组合法性", "基数上限配置"],
     out_scope=["运行时基数控制（TSDB-75）"],
     docs=["`src/eval/aggregate.rs` 现有校验"],
-    deps=["TSDB-30"], points=5, priority="Highest", sprint="S4", done=True, commit="PENDING",
+    deps=["TSDB-30"], points=5, priority="Highest", sprint="S4", done=True, commit="6df0f32",
 )
 
 add(

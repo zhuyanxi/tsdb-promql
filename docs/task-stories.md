@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：16 / 71 个事项已完成（68 / 360 点）。**
+**进度：17 / 71 个事项已完成（73 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -54,7 +54,7 @@
 | 13 | TSDB-28 | Story | 函数签名表（91 项） | Highest | 8 | S3 | TSDB-27 | ✅ |
 | 14 | TSDB-29 | Story | 选择器物理时间区间 | Highest | 8 | S3 | TSDB-27 | ✅ |
 | 15 | TSDB-30 | Story | 标签规则集中化 | Highest | 5 | S3 | TSDB-27 | ✅ |
-| 16 | TSDB-31 | Story | 聚合与分组校验 | Highest | 5 | S4 | TSDB-30 | ⬜ |
+| 16 | TSDB-31 | Story | 聚合与分组校验 | Highest | 5 | S4 | TSDB-30 | ✅ |
 | 17 | TSDB-32 | Story | 二元算子语义 | Highest | 5 | S4 | TSDB-30 | ⬜ |
 | 18 | TSDB-33 | Task | 语义 golden 测试集 | Highest | 5 | S4 | TSDB-29, TSDB-30 | ⬜ |
 | 19 | TSDB-34 | Story | LogicalPlan IR 定义 | Highest | 8 | S4 | TSDB-29 | ⬜ |
@@ -752,7 +752,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP3 | Highest | 5 | S4 | #TSDB-30 | ⬜ 未完成 |
+| Story | EP3 | Highest | 5 | S4 | #TSDB-30 | ✅ 已完成（`6df0f32`） |
 
 #### 1. 用户故事
 
@@ -766,12 +766,12 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `sum by (job) (x)`，When 校验，Then 通过
-- [ ] **正常流程**：Given `topk(5, x)`，When 校验，Then 参数为标量
-- [ ] **边界条件**：Given `topk(NaN, x)`，When 校验，Then Semantic 错误（上游消息 `Parameter value is NaN`）
-- [ ] **边界条件**：Given `quantile(1.5, x)`，When 校验，Then **通过** —— 上游返回 +Inf 并告警，不是错误
-- [ ] **异常与权限**：Given 分组标签不存在，When 校验，Then 通过（允许空分组）但记录提示
-- [ ] **非功能要求**：Given 100 个分组，When 校验，Then <1ms
+- [x] **正常流程**：Given `sum by (job) (x)`，When 校验，Then 通过
+- [x] **正常流程**：Given `topk(5, x)`，When 校验，Then 参数为标量
+- [x] **边界条件**：Given `topk(NaN, x)`，When 校验，Then Semantic 错误（上游消息 `Parameter value is NaN`）
+- [x] **边界条件**：Given `quantile(1.5, x)`，When 校验，Then **通过** —— 上游返回 +Inf 并告警，不是错误
+- [x] **异常与权限**：Given 分组标签不存在，When 校验，Then 通过（允许空分组）但记录提示
+- [x] **非功能要求**：Given 100 个分组，When 校验，Then <1ms
 
 #### 4. 范围界定
 
