@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：17 / 71 个事项已完成（73 / 360 点）。**
+**进度：18 / 71 个事项已完成（78 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -55,7 +55,7 @@
 | 14 | TSDB-29 | Story | 选择器物理时间区间 | Highest | 8 | S3 | TSDB-27 | ✅ |
 | 15 | TSDB-30 | Story | 标签规则集中化 | Highest | 5 | S3 | TSDB-27 | ✅ |
 | 16 | TSDB-31 | Story | 聚合与分组校验 | Highest | 5 | S4 | TSDB-30 | ✅ |
-| 17 | TSDB-32 | Story | 二元算子语义 | Highest | 5 | S4 | TSDB-30 | ⬜ |
+| 17 | TSDB-32 | Story | 二元算子语义 | Highest | 5 | S4 | TSDB-30 | ✅ |
 | 18 | TSDB-33 | Task | 语义 golden 测试集 | Highest | 5 | S4 | TSDB-29, TSDB-30 | ⬜ |
 | 19 | TSDB-34 | Story | LogicalPlan IR 定义 | Highest | 8 | S4 | TSDB-29 | ⬜ |
 | 20 | TSDB-35 | Story | AST → LogicalPlan 构建器 | Highest | 8 | S5 | TSDB-34 | ⬜ |
@@ -793,7 +793,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP3 | Highest | 5 | S4 | #TSDB-30 | ⬜ 未完成 |
+| Story | EP3 | Highest | 5 | S4 | #TSDB-30 | ✅ 已完成（`22c67d4`） |
 
 #### 1. 用户故事
 
@@ -807,12 +807,12 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `a / on(job) b`，When 分析，Then 记录匹配标签
-- [ ] **正常流程**：Given `a > bool 0`，When 分析，Then 结果为 0/1
-- [ ] **边界条件**：Given 一对多匹配且未加 `group_left`，When 分析，Then Semantic 错误
-- [ ] **边界条件**：Given 空向量参与集合运算，When 分析，Then 合法
-- [ ] **异常与权限**：Given 两侧类型不兼容（vector 与 string），When 分析，Then Semantic 错误
-- [ ] **非功能要求**：Given 10k×10k 序列匹配，When 分析，Then 仅做规则校验，不建索引
+- [x] **正常流程**：Given `a / on(job) b`，When 分析，Then 记录匹配标签
+- [x] **正常流程**：Given `a > bool 0`，When 分析，Then 结果为 0/1
+- [x] **边界条件**：Given 一对多匹配且未加 `group_left`，When 分析，Then Semantic 错误
+- [x] **边界条件**：Given 空向量参与集合运算，When 分析，Then 合法
+- [x] **异常与权限**：Given 两侧类型不兼容（vector 与 string），When 分析，Then Semantic 错误
+- [x] **非功能要求**：Given 10k×10k 序列匹配，When 分析，Then 仅做规则校验，不建索引
 
 #### 4. 范围界定
 

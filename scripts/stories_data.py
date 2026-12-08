@@ -569,7 +569,7 @@ add(
     in_scope=["匹配规则", "分组修饰", "bool 修饰", "结果标签规则"],
     out_scope=["实际 join 实现（TSDB-47）"],
     docs=["上游 `promql/engine.go` 的 `VectorMatching`"],
-    deps=["TSDB-30"], points=5, priority="Highest", sprint="S4",
+    deps=["TSDB-30"], points=5, priority="Highest", sprint="S4", done=True, commit="22c67d4",
 )
 
 add(

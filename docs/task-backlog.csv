@@ -192,7 +192,7 @@ As 查询引擎开发者, I want 定义 cardinality 匹配、on/ignoring、group
 - 边界条件: Given 一对多匹配且未加 `group_left`，When 分析，Then Semantic 错误
 - 边界条件: Given 空向量参与集合运算，When 分析，Then 合法
 - 异常与权限: Given 两侧类型不兼容（vector 与 string），When 分析，Then Semantic 错误
-- 非功能要求: Given 10k×10k 序列匹配，When 分析，Then 仅做规则校验，不建索引",Highest,5,EP3,EP3,S4,semantics,TSDB-30,Backlog
+- 非功能要求: Given 10k×10k 序列匹配，When 分析，Then 仅做规则校验，不建索引",Highest,5,EP3,EP3,S4,"semantics,done",TSDB-30,Done
 ,Task,[TSDB-33] 语义 golden 测试集,,"这些规则已经用血的代价确认过一次（丢名 73 例、窗口边界 2 例、NaN 排序 2 例），必须固化，否则重写期间会再犯一次。
 
 As 测试工程师, I want 把 §5.2/§5.3/§5.4 的每条语义规则写成表驱动测试并输出可读快照, so that 规则变更会被测试抓住，而不是靠人记住.","- 正常流程: Given 每条规则，When 跑测试，Then 至少一个正例与一个反例
