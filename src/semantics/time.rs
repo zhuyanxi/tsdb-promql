@@ -95,9 +95,40 @@ pub fn selector_range(
     at: Option<At>,
     window_ms: i64,
 ) -> Result<PhysicalRange> {
+    windowed_range(params, offset_ms, at, window_ms, 0)
+}
+
+/// The read range of a selector that sits inside `widen_ms` of enclosing subqueries.
+///
+/// A subquery evaluates its inner expression over its own grid, so every level above a
+/// selector adds that subquery's range to the left bound. The general form is
+///
+/// ```text
+/// mint = first - window - widen + 1
+/// maxt = last  + 1
+/// ```
+///
+/// and both [`selector_range`] (`widen = 0`) and [`subquery_range`]
+/// (`window = lookback, widen = range`) are special cases of it.
+///
+/// # Errors
+///
+/// As [`selector_range`].
+pub fn windowed_range(
+    params: QueryParams,
+    offset_ms: i64,
+    at: Option<At>,
+    window_ms: i64,
+    widen_ms: i64,
+) -> Result<PhysicalRange> {
     if window_ms <= 0 {
         return Err(Error::Semantic(format!(
             "a read window must be positive, found {window_ms}ms"
+        )));
+    }
+    if widen_ms < 0 {
+        return Err(Error::Semantic(format!(
+            "an enclosing range cannot be negative, found {widen_ms}ms"
         )));
     }
     let (first, last) = reference_times(params, at)?;
@@ -107,8 +138,9 @@ pub fn selector_range(
     Ok(PhysicalRange {
         mint: first
             .checked_sub(window_ms)
+            .and_then(|start| start.checked_sub(widen_ms))
             .and_then(|start| start.checked_add(1))
-            .ok_or_else(|| too_far(first, window_ms))?,
+            .ok_or_else(|| too_far(first, window_ms.saturating_add(widen_ms)))?,
         maxt: last.checked_add(1).ok_or_else(|| too_far(last, window_ms))?,
     })
 }
@@ -135,24 +167,7 @@ pub fn subquery_range(
             "a subquery range must be positive, found {range_ms}ms"
         )));
     }
-    if lookback_ms <= 0 {
-        return Err(Error::Semantic(format!(
-            "a lookback must be positive, found {lookback_ms}ms"
-        )));
-    }
-    let (first, last) = reference_times(params, at)?;
-    let first = shifted(first, offset_ms)?;
-    let last = shifted(last, offset_ms)?;
-    // Widen by the subquery range and the inner lookback, in one checked chain.
-    let mint = first
-        .checked_sub(range_ms)
-        .and_then(|start| start.checked_sub(lookback_ms))
-        .and_then(|start| start.checked_add(1))
-        .ok_or_else(|| too_far(first, range_ms.saturating_add(lookback_ms)))?;
-    Ok(PhysicalRange {
-        mint,
-        maxt: last.checked_add(1).ok_or_else(|| too_far(last, range_ms))?,
-    })
+    windowed_range(params, offset_ms, at, lookback_ms, range_ms)
 }
 
 fn shifted(time: i64, offset_ms: i64) -> Result<i64> {

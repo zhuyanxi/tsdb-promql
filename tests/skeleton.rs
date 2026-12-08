@@ -65,6 +65,7 @@ fn the_whole_chain_can_be_wired_and_refuses_at_each_step() {
         params,
         expr: expr.clone(),
         ty: tsdb_promql::semantics::types::Type::vector(),
+        selectors: Vec::new(),
     };
     let plan_error = Planner.plan(&analyzed).unwrap_err();
     assert!(plan_error.is_unsupported(), "{plan_error}");

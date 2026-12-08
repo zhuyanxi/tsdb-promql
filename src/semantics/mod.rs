@@ -17,7 +17,7 @@
 //!
 //! Skeleton (Jira TSDB-12). The signatures below are the contract the planner and
 //! both backends will be written against; every operation refuses with
-//! [`Error::Unsupported`](crate::Error::Unsupported) until the owning ticket lands.
+//! [`Error::Unsupported`] until the owning ticket lands.
 //!
 //! | Item | Owner |
 //! |---|---|
@@ -34,7 +34,7 @@
 
 use std::fmt;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::syntax::Expr;
 
 pub mod aggregate;
@@ -107,6 +107,23 @@ impl QueryParams {
 ///
 /// Opaque until TSDB-27 defines the node set; the planner will consume it and
 /// nothing else, which is what keeps PromQL semantics out of the backends.
+/// One selector, with what a reader needs to fetch it.
+///
+/// The span is the selector's own byte range, so an explain listing can be checked
+/// against the query text rather than trusted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SelectorPlan {
+    /// The selector as written, name already a matcher.
+    pub selector: crate::syntax::matcher::Selector,
+    /// Where it sits in the query.
+    pub span: crate::syntax::Span,
+    /// Instant vector, or range vector when it feeds a `[…]`.
+    pub ty: types::Type,
+    /// The half-open range to read.
+    pub range: time::PhysicalRange,
+}
+
+/// A query that passed analysis, with what the planner and explain output need.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyzedQuery {
     /// The parameters it was analysed against.
@@ -115,6 +132,51 @@ pub struct AnalyzedQuery {
     pub expr: Expr,
     /// What the expression evaluates to.
     pub ty: types::Type,
+    /// Every selector, in source order, with its physical read range.
+    pub selectors: Vec<SelectorPlan>,
+}
+
+/// A selector rendered the way it was written, for explain output.
+fn matcher_text(selector: &crate::syntax::matcher::Selector) -> String {
+    // Reuses the expression printer: a selector is also an expression.
+    crate::syntax::expr::Expr::new(
+        crate::syntax::expr::ExprKind::VectorSelector(selector.clone()),
+        crate::syntax::Span::new(0, 0),
+    )
+    .to_string()
+}
+
+impl AnalyzedQuery {
+    /// A human-readable account of the analysis.
+    ///
+    /// The point is that every number here can be checked against the query text: the
+    /// selector as written, the range it will read, and the type it produces.
+    pub fn explain(&self) -> String {
+        let mut out = format!(
+            "{} ({})\n  over {}..{} step {}ms, lookback {}ms\n",
+            self.expr,
+            self.ty,
+            self.params.start_ms,
+            self.params.end_ms,
+            self.params.step_ms,
+            self.params.lookback_ms
+        );
+        if self.selectors.is_empty() {
+            out.push_str("  no selectors\n");
+        }
+        for selector in &self.selectors {
+            out.push_str(&format!(
+                "  {} [{}..{}] reads [{}, {}) as {}\n",
+                matcher_text(&selector.selector),
+                selector.span.start,
+                selector.span.end,
+                selector.range.mint,
+                selector.range.maxt,
+                selector.ty
+            ));
+        }
+        out
+    }
 }
 
 /// The semantic analyzer.
@@ -126,24 +188,128 @@ impl Analyzer {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`](crate::Error::Unsupported) until TSDB-33 lands. Afterwards: type
-    /// errors, invalid groupings, and the label rules, all reported before any
-    /// data is read.
+    /// [`Error::Semantic`] for a type error, an invalid grouping, a vector-matching
+    /// rule, or a read range that no `i64` millisecond can hold — all reported before
+    /// any data is read. [`Error::Unsupported`] only for a construct the grammar
+    /// deliberately refuses (the experimental selector modifiers).
     pub fn analyze(&self, expr: &Expr, params: QueryParams) -> Result<AnalyzedQuery> {
         // Type inference is the first pass; the aggregation rules run over the same tree
         // (TSDB-31), and the selector time ranges follow (TSDB-33).
         let ty = types::infer(expr, signatures::standard())?;
         validate_aggregates(expr)?;
         validate_matching(expr)?;
+        let mut selectors = Vec::new();
+        collect_selectors(expr, params, WalkContext::default(), &mut selectors)?;
         Ok(AnalyzedQuery {
             params,
             expr: expr.clone(),
             ty,
+            selectors,
         })
     }
 }
 
 /// Runs [`matching::validate`] on every binary expression in the tree.
+/// What encloses a selector while the walk is running.
+///
+/// `offset`/`@` come from the nearest [`Modified`] node; `widen_ms` is the sum of the
+/// ranges of every subquery above, because each of them evaluates the inner expression
+/// over its own grid.
+#[derive(Debug, Clone, Copy, Default)]
+struct WalkContext {
+    offset_ms: i64,
+    at: Option<crate::syntax::expr::At>,
+    widen_ms: i64,
+    /// The window a matrix selector gives its child, in place of the lookback.
+    window_ms: Option<i64>,
+}
+
+/// Collects one [`SelectorPlan`] per selector.
+fn collect_selectors(expr: &Expr, params: QueryParams, context: WalkContext, out: &mut Vec<SelectorPlan>) -> Result<()> {
+    use crate::syntax::expr::ExprKind;
+    match &expr.kind {
+        ExprKind::VectorSelector(selector) => {
+            let window = context.window_ms.unwrap_or(params.lookback_ms);
+            let range = time::windowed_range(
+                params,
+                context.offset_ms,
+                context.at,
+                window,
+                context.widen_ms,
+            )?;
+            out.push(SelectorPlan {
+                selector: selector.clone(),
+                span: expr.span,
+                ty: match context.window_ms {
+                    Some(_) => types::Type::matrix(),
+                    None => types::Type::vector(),
+                },
+                range,
+            });
+            Ok(())
+        }
+        ExprKind::Matrix(matrix) => collect_selectors(
+            &matrix.expr,
+            params,
+            WalkContext {
+                window_ms: Some(matrix.range_ms),
+                ..context
+            },
+            out,
+        ),
+        ExprKind::Subquery(subquery) => collect_selectors(
+            &subquery.expr,
+            params,
+            WalkContext {
+                widen_ms: context.widen_ms.saturating_add(subquery.range_ms),
+                window_ms: None,
+                ..context
+            },
+            out,
+        ),
+        ExprKind::Modified(modified) => {
+            // `offset`/`@` are only meaningful on something that reads a window.
+            let inner = types::infer(&modified.expr, signatures::standard())?;
+            if inner.value == crate::syntax::ValueType::Scalar
+                || inner.value == crate::syntax::ValueType::String
+            {
+                return Err(Error::Semantic(format!(
+                    "`offset`/`@` must be preceded by a vector selector, a range selector or a subquery, not {inner}"
+                )));
+            }
+            collect_selectors(
+                &modified.expr,
+                params,
+                WalkContext {
+                    offset_ms: modified.offset_ms.unwrap_or(context.offset_ms),
+                    at: modified.at.or(context.at),
+                    ..context
+                },
+                out,
+            )
+        }
+        ExprKind::Paren(inner) => collect_selectors(inner, params, context, out),
+        ExprKind::Unary(unary) => collect_selectors(&unary.expr, params, context, out),
+        ExprKind::Binary(binary) => {
+            collect_selectors(&binary.lhs, params, context, out)?;
+            collect_selectors(&binary.rhs, params, context, out)
+        }
+        ExprKind::Call(call) => {
+            for argument in &call.args {
+                collect_selectors(argument, params, context, out)?;
+            }
+            Ok(())
+        }
+        ExprKind::Aggregate(aggregate) => {
+            if let Some(param) = &aggregate.param {
+                collect_selectors(param, params, context, out)?;
+            }
+            collect_selectors(&aggregate.expr, params, context, out)
+        }
+        _ => Ok(()),
+    }
+}
+
 fn validate_matching(expr: &Expr) -> Result<()> {
     match &expr.kind {
         crate::syntax::expr::ExprKind::Binary(binary) => {
@@ -243,6 +409,88 @@ mod tests {
         assert_eq!(backwards.steps(), 0);
         let zero_step = QueryParams::range(0, 60_000, 0, 300_000);
         assert_eq!(zero_step.steps(), 0);
+    }
+
+    fn analysed(text: &str) -> AnalyzedQuery {
+        let expr = crate::syntax::parser::parse(text).expect("parses");
+        Analyzer
+            .analyze(&expr, QueryParams::instant(600_000, 300_000))
+            .unwrap_or_else(|error| panic!("{text}: {error}"))
+    }
+
+    #[test]
+    fn every_selector_gets_its_read_range_and_type() {
+        let query = analysed("sum by (job) (rate(x[5m]))");
+        assert_eq!(query.selectors.len(), 1);
+        let selector = &query.selectors[0];
+        assert_eq!(selector.selector.metric_name(), Some("x"));
+        assert_eq!(selector.ty, types::Type::matrix(), "it feeds a range");
+        // (600000 - 5m, 600000] as a half-open range.
+        assert_eq!(selector.range.mint, 300_001);
+        assert_eq!(selector.range.maxt, 600_001);
+    }
+
+    #[test]
+    fn a_pinned_time_and_an_offset_both_reach_the_range() {
+        let query = analysed("x @ 100 offset 5m");
+        // `@` pins at 100 s, `offset` shifts back 5 m: the window ends at -200 s.
+        assert_eq!(query.selectors[0].range.maxt, -199_999);
+        assert_eq!(query.selectors[0].range.mint, -499_999);
+    }
+
+    #[test]
+    fn an_enclosing_subquery_widens_the_range() {
+        let query = analysed("rate(x[5m])[1h:5m]");
+        // The subquery's hour is added to the left bound of the selector inside it.
+        assert_eq!(query.selectors[0].range.mint, 600_000 - 300_000 - 3_600_000 + 1);
+        assert_eq!(query.selectors[0].range.maxt, 600_001);
+    }
+
+    #[test]
+    fn every_selector_of_a_wider_expression_is_listed() {
+        let query = analysed("a + b * sum by (job) (rate(c[5m]))");
+        let names: Vec<&str> = query
+            .selectors
+            .iter()
+            .filter_map(|selector| selector.selector.metric_name())
+            .collect();
+        assert_eq!(names, vec!["a", "b", "c"], "in source order");
+    }
+
+    #[test]
+    fn offset_on_something_without_a_window_is_refused() {
+        // The last of the "looser" cases from the upstream fixture: `1 offset 1d`.
+        let expr = crate::syntax::parser::parse("1 offset 1d").expect("parses");
+        let error = Analyzer
+            .analyze(&expr, QueryParams::instant(0, 300_000))
+            .unwrap_err();
+        assert_eq!(error.category(), crate::error::Category::Semantic, "{error}");
+        assert!(error.to_string().contains("must be preceded by"), "{error}");
+    }
+
+    #[test]
+    fn explain_lists_what_can_be_checked_against_the_text() {
+        let query = analysed("sum by (job) (rate(x[5m]))");
+        let text = query.explain();
+        assert!(text.contains("instant vector<float>"), "{text}");
+        assert!(text.contains("x [19..20]"), "{text}");
+        assert!(text.contains("[300001, 600001)"), "{text}");
+    }
+
+    #[test]
+    fn twenty_selectors_analyse_within_a_millisecond() {
+        let text = (0..20).map(|i| format!("m{i}")).collect::<Vec<_>>().join(" + ");
+        let expr = crate::syntax::parser::parse(&text).expect("parses");
+        let start = std::time::Instant::now();
+        let query = Analyzer
+            .analyze(&expr, QueryParams::instant(600_000, 300_000))
+            .expect("analyses");
+        let elapsed = start.elapsed();
+        assert_eq!(query.selectors.len(), 20);
+        assert!(
+            elapsed < std::time::Duration::from_millis(1),
+            "20 selectors took {elapsed:?}"
+        );
     }
 
     #[test]
