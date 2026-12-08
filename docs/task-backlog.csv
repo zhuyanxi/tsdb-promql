@@ -198,7 +198,7 @@ As 查询引擎开发者, I want 定义 cardinality 匹配、on/ignoring、group
 As 测试工程师, I want 把 §5.2/§5.3/§5.4 的每条语义规则写成表驱动测试并输出可读快照, so that 规则变更会被测试抓住，而不是靠人记住.","- 正常流程: Given 每条规则，When 跑测试，Then 至少一个正例与一个反例
 - 边界条件: Given 新增规则，When 提交，Then 未补用例则测试失败
 - 异常与权限: Given 快照与实现不符，When 运行，Then 差异以可读形式输出
-- 非功能要求: Given 全量 golden，When 运行，Then <2s",Highest,5,EP3,EP3,S4,semantics,TSDB-29 TSDB-30,Backlog
+- 非功能要求: Given 全量 golden，When 运行，Then <2s",Highest,5,EP3,EP3,S4,"semantics,done",TSDB-29 TSDB-30,Done
 ,Story,[TSDB-34] LogicalPlan IR 定义,,"`prometheus-community/promql-rs` 把 PromQL 直接编成 DataFusion 计划，结果 `topk`/`quantile`/`count_values`/`scalar` 至今缺失——语义没有落脚点的代价。
 
 As 查询引擎开发者, I want 定义不含 Arrow/DataFusion 的逻辑 IR，其中窗口与查找是一等算子, so that 两个后端消费同一份描述，‘rate 是什么’只决定一次.","- 正常流程: Given `rate(x[5m])`，When 建计划，Then 含 Scan + RangeWindow + Extrapolate 三节点

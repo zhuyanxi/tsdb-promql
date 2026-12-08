@@ -588,7 +588,7 @@ add(
     in_scope=["规则表驱动", "快照", "覆盖率检查"],
     out_scope=["性能快照（EP10）"],
     docs=["`docs/compatibility.md` §5.2–5.4"],
-    deps=["TSDB-29", "TSDB-30"], points=5, priority="Highest", sprint="S4",
+    deps=["TSDB-29", "TSDB-30"], points=5, priority="Highest", sprint="S4", done=True, commit="35b84ae",
 )
 
 
