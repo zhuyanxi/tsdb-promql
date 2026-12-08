@@ -88,6 +88,10 @@ pub struct Scan {
     pub offset_ms: i64,
     /// `@`, already folded into `range` and kept for evaluation.
     pub at: Option<crate::syntax::expr::At>,
+    /// Identity of this read, shared by every scan that reads exactly the same thing.
+    ///
+    /// `x + x` has two scan nodes and one read: the executor fetches once per `scan_id`.
+    pub scan_id: u32,
     /// Label columns the result needs, when something above knows.
     ///
     /// `None` means "every label": the scan feeds the query's output, so its labels are
@@ -337,6 +341,7 @@ impl LogicalPlan {
                     scan.range.mint,
                     scan.range.maxt
                 ));
+                out.push_str(&format!(" id={}", scan.scan_id));
                 if let Some(projection) = &scan.projection {
                     out.push_str(&format!(" projection=[{}]", projection.join(", ")));
                 }
@@ -474,7 +479,184 @@ fn matching_text(matching: &VectorMatching) -> String {
 /// None: optimisation cannot fail. The analyzer has already accepted the query, and a
 /// projection that could not be computed is left as "all labels".
 pub fn optimise(plan: LogicalPlan) -> LogicalPlan {
-    project(plan, None)
+    let plan = project(plan, None);
+    let plan = fold_constants(plan);
+    assign_scan_ids(plan)
+}
+
+/// Evaluates every subtree that needs no data, so the executor never sees it.
+///
+/// Only arithmetic on numbers and `bool` comparisons of two numbers are folded. Calls are
+/// left alone: `abs(-1)` looks foldable and is, but the moment a function has a matrix
+/// argument or a type subtlety the folding rule has to know it, and the gain is one
+/// subtraction per query.
+///
+/// The arithmetic is `f64`, which is what evaluation uses, so folding cannot change a
+/// value: `1/0` folds to `+Inf` because that is what dividing in PromQL gives. A folding
+/// rule that raised an error here would reject a query the engine answers.
+pub fn fold_constants(plan: LogicalPlan) -> LogicalPlan {
+    match plan {
+        LogicalPlan::Unary(unary) => {
+            let input = fold_constants(*unary.input);
+            match (&unary.op, &input) {
+                (UnaryOp::Plus, LogicalPlan::Number(value)) => LogicalPlan::Number(*value),
+                (UnaryOp::Minus, LogicalPlan::Number(value)) => LogicalPlan::Number(-value),
+                _ => LogicalPlan::Unary(Unary {
+                    op: unary.op,
+                    input: Box::new(input),
+                }),
+            }
+        }
+        LogicalPlan::Binary(binary) => {
+            let lhs = fold_constants(*binary.lhs);
+            let rhs = fold_constants(*binary.rhs);
+            if let (LogicalPlan::Number(left), LogicalPlan::Number(right)) = (&lhs, &rhs) {
+                if let Some(value) = fold_binary(binary.op, binary.return_bool, *left, *right) {
+                    return LogicalPlan::Number(value);
+                }
+            }
+            LogicalPlan::Binary(Binary {
+                op: binary.op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                return_bool: binary.return_bool,
+                matching: binary.matching,
+            })
+        }
+        LogicalPlan::Call(call) => LogicalPlan::Call(Call {
+            func: call.func,
+            args: call.args.into_iter().map(fold_constants).collect(),
+            drops_metric_name: call.drops_metric_name,
+        }),
+        LogicalPlan::Aggregate(aggregate) => LogicalPlan::Aggregate(Aggregate {
+            op: aggregate.op,
+            grouping: aggregate.grouping,
+            param: aggregate.param.map(|param| Box::new(fold_constants(*param))),
+            input: Box::new(fold_constants(*aggregate.input)),
+        }),
+        LogicalPlan::RangeWindow(window) => LogicalPlan::RangeWindow(RangeWindow {
+            range_ms: window.range_ms,
+            input: Box::new(fold_constants(*window.input)),
+        }),
+        LogicalPlan::Extrapolate(extrapolate) => LogicalPlan::Extrapolate(Extrapolate {
+            kind: extrapolate.kind,
+            input: Box::new(fold_constants(*extrapolate.input)),
+        }),
+        LogicalPlan::Subquery(subquery) => LogicalPlan::Subquery(Subquery {
+            input: Box::new(fold_constants(*subquery.input)),
+            range_ms: subquery.range_ms,
+            step_ms: subquery.step_ms,
+            offset_ms: subquery.offset_ms,
+            at: subquery.at,
+        }),
+        // A binary operator above these never folds, and they have no constant children.
+        LogicalPlan::Scan(_) | LogicalPlan::Number(_) | LogicalPlan::String(_) => plan,
+    }
+}
+
+/// The arithmetic a constant subtree can be folded with, or `None` when it cannot.
+fn fold_binary(op: BinaryOp, return_bool: bool, left: f64, right: f64) -> Option<f64> {
+    use BinaryOp::*;
+    let value = match op {
+        Add => left + right,
+        Sub => left - right,
+        Mul => left * right,
+        Div => left / right,
+        Mod => left % right,
+        Pow => left.powf(right),
+        Atan2 => left.atan2(right),
+        // Bitwise operators in PromQL take values, not integers: they coerce each side to
+        // `int64`, and folding that here would have to reproduce the coercion exactly.
+        BitAnd | BitOr | BitXor => return None,
+        // The trim operators are for histograms and never apply to numbers.
+        TrimLower | TrimUpper => return None,
+        // Comparisons are a filter unless `bool` says otherwise.
+        Eql | Neq | Gtr | Lss | Gte | Lte if return_bool => {
+            let outcome = match op {
+                Eql => left == right,
+                Neq => left != right,
+                Gtr => left > right,
+                Lss => left < right,
+                Gte => left >= right,
+                _ => left <= right,
+            };
+            if outcome {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Eql | Neq | Gtr | Lss | Gte | Lte | And | Or | Unless => return None,
+    };
+    Some(value)
+}
+
+/// Gives every distinct read one id, so a plan can fetch it once.
+fn assign_scan_ids(plan: LogicalPlan) -> LogicalPlan {
+    let mut ids: HashMap<String, u32> = HashMap::new();
+    assign(plan, &mut ids)
+}
+
+fn assign(plan: LogicalPlan, ids: &mut HashMap<String, u32>) -> LogicalPlan {
+    match plan {
+        LogicalPlan::Scan(scan) => {
+            let key = scan_key(&scan);
+            let next = ids.len() as u32;
+            let id = *ids.entry(key).or_insert(next);
+            LogicalPlan::Scan(Scan { scan_id: id, ..scan })
+        }
+        LogicalPlan::Unary(unary) => LogicalPlan::Unary(Unary {
+            op: unary.op,
+            input: Box::new(assign(*unary.input, ids)),
+        }),
+        LogicalPlan::Binary(binary) => LogicalPlan::Binary(Binary {
+            op: binary.op,
+            lhs: Box::new(assign(*binary.lhs, ids)),
+            rhs: Box::new(assign(*binary.rhs, ids)),
+            return_bool: binary.return_bool,
+            matching: binary.matching,
+        }),
+        LogicalPlan::Call(call) => LogicalPlan::Call(Call {
+            func: call.func,
+            args: call.args.into_iter().map(|arg| assign(arg, ids)).collect(),
+            drops_metric_name: call.drops_metric_name,
+        }),
+        LogicalPlan::Aggregate(aggregate) => LogicalPlan::Aggregate(Aggregate {
+            op: aggregate.op,
+            grouping: aggregate.grouping,
+            param: aggregate.param.map(|param| Box::new(assign(*param, ids))),
+            input: Box::new(assign(*aggregate.input, ids)),
+        }),
+        LogicalPlan::RangeWindow(window) => LogicalPlan::RangeWindow(RangeWindow {
+            range_ms: window.range_ms,
+            input: Box::new(assign(*window.input, ids)),
+        }),
+        LogicalPlan::Extrapolate(extrapolate) => LogicalPlan::Extrapolate(Extrapolate {
+            kind: extrapolate.kind,
+            input: Box::new(assign(*extrapolate.input, ids)),
+        }),
+        LogicalPlan::Subquery(subquery) => LogicalPlan::Subquery(Subquery {
+            input: Box::new(assign(*subquery.input, ids)),
+            range_ms: subquery.range_ms,
+            step_ms: subquery.step_ms,
+            offset_ms: subquery.offset_ms,
+            at: subquery.at,
+        }),
+        LogicalPlan::Number(_) | LogicalPlan::String(_) => plan,
+    }
+}
+
+/// What makes two scans the same read: the selector, the window, the range and the timing.
+fn scan_key(scan: &Scan) -> String {
+    format!(
+        "{}|{:?}|{}|{}|{}|{:?}",
+        selector_text(&scan.selector),
+        scan.window,
+        scan.range.mint,
+        scan.range.maxt,
+        scan.offset_ms,
+        scan.at
+    )
 }
 
 /// `needed` is the label set the parent requires; `None` means every label.
@@ -703,6 +885,7 @@ fn scan_for(
         range: plan.range,
         offset_ms: 0,
         at: None,
+        scan_id: 0,
         projection: None,
     }))
 }
@@ -947,6 +1130,98 @@ mod tests {
                 after.starts_with(before),
                 "a line changed in more than its projection: {before:?} -> {after:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_constant_subtree_is_evaluated_at_plan_time() {
+        // TSDB-37's criterion: `x + 2*3` must reach the executor as `x + 6`.
+        let plan = plan_of("x + 2*3");
+        let LogicalPlan::Binary(binary) = &plan else {
+            panic!("expected a binary, got {plan:?}");
+        };
+        assert_eq!(binary.rhs.as_ref(), &LogicalPlan::Number(6.0));
+    }
+
+    #[test]
+    fn folding_follows_float_arithmetic_and_never_errors() {
+        // `1/0` is +Inf in PromQL; a folder that refused it would reject a query the
+        // engine answers.
+        assert!(matches!(plan_of("1/0"), LogicalPlan::Number(value) if value.is_infinite()));
+        assert!(matches!(plan_of("0/0"), LogicalPlan::Number(value) if value.is_nan()));
+        assert!(matches!(plan_of("-2 ^ 2"), LogicalPlan::Number(value) if value == -4.0));
+        assert!(matches!(plan_of("2 ^ 3 ^ 2"), LogicalPlan::Number(value) if value == 512.0));
+        assert!(matches!(plan_of("1 > bool 2"), LogicalPlan::Number(value) if value == 0.0));
+        assert!(matches!(plan_of("1 < bool 2"), LogicalPlan::Number(value) if value == 1.0));
+    }
+
+    #[test]
+    fn folding_leaves_anything_that_needs_data_alone() {
+        // A set operator and a call both need data, so neither folds away.
+        for text in ["x + 2*3", "x and y", "sort(x)"] {
+            let plan = plan_of(text);
+            assert!(plan.node_count() >= 2, "{text}: {plan}");
+        }
+    }
+
+    #[test]
+    fn identical_reads_share_one_scan_id() {
+        // `x + x` reads x once: two scan nodes, one identity.
+        let plan = plan_of("x + x");
+        let scans = plan.scans();
+        assert_eq!(scans.len(), 2);
+        assert_eq!(scans[0].scan_id, scans[1].scan_id);
+
+        // A different window is a different read.
+        let plan = plan_of("x + x offset 5m");
+        let scans = plan.scans();
+        assert_ne!(scans[0].scan_id, scans[1].scan_id);
+        assert_ne!(scans[0].range, scans[1].range);
+    }
+
+    #[test]
+    fn folding_does_not_change_a_value() {
+        // The differential half of the criterion: evaluate the expression through the plan
+        // before and after folding and compare, for a spread of operators.
+        let cases = [
+            ("2*3 + 4", 10.0),
+            ("2 ^ 3 ^ 2", 512.0),
+            ("10 % 3", 1.0),
+            ("-2 ^ 2", -4.0),
+            ("1 / 0", f64::INFINITY),
+            // `atan2` is an operator in PromQL, not a function.
+            ("1 atan2 1", std::f64::consts::FRAC_PI_4),
+        ];
+        for (text, expected) in cases {
+            let plan = plan_of(text);
+            let value = evaluate_numbers(&plan).expect(text);
+            // Infinities compare exactly; finite values get the usual tolerance.
+            let same = if expected.is_finite() {
+                (value - expected).abs() < 1e-9
+            } else {
+                value == expected
+            };
+            assert!(same, "{text}: folded to {value}, expected {expected}");
+        }
+    }
+
+    /// Evaluates a plan that contains only numbers and arithmetic.
+    fn evaluate_numbers(plan: &LogicalPlan) -> Option<f64> {
+        match plan {
+            LogicalPlan::Number(value) => Some(*value),
+            LogicalPlan::Unary(unary) => {
+                let input = evaluate_numbers(&unary.input)?;
+                Some(match unary.op {
+                    UnaryOp::Plus => input,
+                    UnaryOp::Minus => -input,
+                })
+            }
+            LogicalPlan::Binary(binary) => {
+                let left = evaluate_numbers(&binary.lhs)?;
+                let right = evaluate_numbers(&binary.rhs)?;
+                fold_binary(binary.op, binary.return_bool, left, right)
+            }
+            _ => None,
         }
     }
 

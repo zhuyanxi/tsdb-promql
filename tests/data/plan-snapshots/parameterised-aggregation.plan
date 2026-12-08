@@ -1,4 +1,4 @@
 LogicalPlan v1
   Aggregate topk by (job)
     Number 3
-    Scan x window=instant 300000ms read=[300001, 600001) projection=[job]
+    Scan x window=instant 300000ms read=[300001, 600001) id=0 projection=[job]

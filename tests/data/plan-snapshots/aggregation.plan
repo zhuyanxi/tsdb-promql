@@ -2,4 +2,4 @@ LogicalPlan v1
   Aggregate sum by (job)
     Extrapolate rate
       RangeWindow 300000ms
-        Scan http_requests_total window=range 300000ms read=[300001, 600001) projection=[job]
+        Scan http_requests_total window=range 300000ms read=[300001, 600001) id=0 projection=[job]

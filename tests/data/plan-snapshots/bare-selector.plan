@@ -1,2 +1,2 @@
 LogicalPlan v1
-  Scan up window=instant 300000ms read=[300001, 600001)
+  Scan up window=instant 300000ms read=[300001, 600001) id=0

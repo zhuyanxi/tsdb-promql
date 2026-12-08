@@ -2,7 +2,7 @@ LogicalPlan v1
   Call label_replace drops_name=false
     Extrapolate rate
       RangeWindow 300000ms
-        Scan x window=range 300000ms read=[300001, 600001)
+        Scan x window=range 300000ms read=[300001, 600001) id=0
     String "dst"
     String "$1"
     String "src"
