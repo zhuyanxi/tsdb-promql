@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：19 / 71 个事项已完成（83 / 360 点）。**
+**进度：20 / 71 个事项已完成（91 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -58,7 +58,7 @@
 | 17 | TSDB-32 | Story | 二元算子语义 | Highest | 5 | S4 | TSDB-30 | ✅ |
 | 18 | TSDB-33 | Task | 语义 golden 测试集 | Highest | 5 | S4 | TSDB-29, TSDB-30 | ✅ |
 | 19 | TSDB-34 | Story | LogicalPlan IR 定义 | Highest | 8 | S4 | TSDB-29 | ⬜ |
-| 20 | TSDB-35 | Story | AST → LogicalPlan 构建器 | Highest | 8 | S5 | TSDB-34 | ⬜ |
+| 20 | TSDB-35 | Story | AST → LogicalPlan 构建器 | Highest | 8 | S5 | TSDB-34 | ✅ |
 | 21 | TSDB-40 | Story | 批格式与流协议 | Highest | 5 | S5 | TSDB-34 | ⬜ |
 | 22 | TSDB-41 | Story | Scan 算子与分区 | Highest | 8 | S6 | TSDB-40 | ⬜ |
 | 23 | TSDB-42 | Story | InstantLookup 算子 | Highest | 5 | S6 | TSDB-41 | ⬜ |
@@ -915,7 +915,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP4 | Highest | 8 | S5 | #TSDB-34 | ⬜ 未完成 |
+| Story | EP4 | Highest | 8 | S5 | #TSDB-34 | ✅ 已完成（`97ac366`） |
 
 #### 1. 用户故事
 
@@ -929,10 +929,10 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given 语料任一可解析查询，When 建计划，Then 要么产出计划要么给出明确拒绝
-- [ ] **边界条件**：Given 深层嵌套聚合，When 建计划，Then 节点数线性于 AST 规模
-- [ ] **异常与权限**：Given 未支持构造，When 建计划，Then 返回 Unsupported 并指明构造名
-- [ ] **非功能要求**：Given 1k 查询批量构建，When 运行，Then <10ms/条
+- [x] **正常流程**：Given 语料任一可解析查询，When 建计划，Then 要么产出计划要么给出明确拒绝
+- [x] **边界条件**：Given 深层嵌套聚合，When 建计划，Then 节点数线性于 AST 规模
+- [x] **异常与权限**：Given 未支持构造，When 建计划，Then 返回 Unsupported 并指明构造名
+- [x] **非功能要求**：Given 1k 查询批量构建，When 运行，Then <10ms/条
 
 #### 4. 范围界定
 

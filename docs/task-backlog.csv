@@ -211,7 +211,7 @@ As 查询引擎开发者, I want 定义不含 Arrow/DataFusion 的逻辑 IR，�
 As 查询引擎开发者, I want 把分析后的表达式降为逻辑计划，并保持时间语义显式, so that 每种 PromQL 构造都有唯一的计划形态，后端不必再解析 AST.","- 正常流程: Given 语料任一可解析查询，When 建计划，Then 要么产出计划要么给出明确拒绝
 - 边界条件: Given 深层嵌套聚合，When 建计划，Then 节点数线性于 AST 规模
 - 异常与权限: Given 未支持构造，When 建计划，Then 返回 Unsupported 并指明构造名
-- 非功能要求: Given 1k 查询批量构建，When 运行，Then <10ms/条",Highest,8,EP4,EP4,S5,plan,TSDB-34,Backlog
+- 非功能要求: Given 1k 查询批量构建，When 运行，Then <10ms/条",Highest,8,EP4,EP4,S5,"plan,done",TSDB-34,Done
 ,Story,[TSDB-36] 选择器剪枝与投影裁剪,,"实测 20k 序列 instant 查询 47.6ms、扫描吞吐 12.5 万序列/s；对 `{job=""api""}` 这类选择器，一半序列可以被剪掉。
 
 As 平台/存储开发者, I want 把时间区间下推到 Scan，并只读取结果需要的标签列, so that 高基数查询不再为无关序列与无关标签付出解码成本.","- 正常流程: Given `{job=""api""}`，When 优化，Then 计划只读一半序列

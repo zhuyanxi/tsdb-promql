@@ -627,7 +627,7 @@ add(
     in_scope=["全部已支持构造的降级规则", "拒绝清单"],
     out_scope=["优化", "执行"],
     docs=["`docs/research-promql-engine.md` §2.3"],
-    deps=["TSDB-34"], points=8, priority="Highest", sprint="S5",
+    deps=["TSDB-34"], points=8, priority="Highest", sprint="S5", done=True, commit="97ac366",
 )
 
 add(
