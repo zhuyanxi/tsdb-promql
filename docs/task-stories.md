@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：31 / 71 个事项已完成（156 / 360 点）。**
+**进度：32 / 71 个事项已完成（164 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -65,7 +65,7 @@
 | 24 | TSDB-43 | Story | RangeWindow 算子 | Highest | 5 | S6 | TSDB-41 | ✅ |
 | 25 | TSDB-44 | Story | 外推内核（rate/increase/delta 共用） | Highest | 8 | S6 | TSDB-43 | ✅ |
 | 26 | TSDB-45a | Story | 函数内核迁移（现有 53 项） | Highest | 8 | S7 | TSDB-44 | ⬜ |
-| 27 | TSDB-46 | Story | 聚合内核 | Highest | 8 | S7 | TSDB-42 | ⬜ |
+| 27 | TSDB-46 | Story | 聚合内核 | Highest | 8 | S7 | TSDB-42 | ✅ |
 | 28 | TSDB-47 | Story | 二元与集合算子内核 | Highest | 8 | S7 | TSDB-46 | ✅ |
 | 29 | TSDB-49 | Story | 结果组装三形态 | Highest | 3 | S7 | TSDB-46 | ⬜ |
 | 30 | TSDB-56 | Spike | Arrow 值模型 A/B/C 实测（时间盒 3 天） | Highest | 5 | S0 | — | ⬜ |
@@ -1190,7 +1190,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP5 | Highest | 8 | S7 | #TSDB-42 | ⬜ 未完成 |
+| Story | EP5 | Highest | 8 | S7 | #TSDB-42 | ✅ 已完成（`b79a492`） |
 
 #### 1. 用户故事
 
@@ -1204,11 +1204,11 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given `sum by (job)`，When 聚合，Then 结果按分组输出
-- [ ] **边界条件**：Given `topk(NaN, x)`，When 聚合，Then Semantic 错误
-- [ ] **边界条件**：Given 直方图样本，When topk，Then 忽略而非报错
-- [ ] **异常与权限**：Given 分组基数超限，When 聚合，Then Resource 错误
-- [ ] **非功能要求**：Given 20k 序列 2 组，When 聚合，Then 与不聚合耗时差 <15%
+- [x] **正常流程**：Given `sum by (job)`，When 聚合，Then 结果按分组输出
+- [x] **边界条件**：Given `topk(NaN, x)`，When 聚合，Then Semantic 错误
+- [x] **边界条件**：Given 直方图样本，When topk，Then 忽略而非报错
+- [x] **异常与权限**：Given 分组基数超限，When 聚合，Then Resource 错误
+- [x] **非功能要求**：Given 20k 序列 2 组，When 聚合，Then 与不聚合耗时差 <15%
 
 #### 4. 范围界定
 

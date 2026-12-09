@@ -857,7 +857,7 @@ add(
     in_scope=["分组", "k 选择", "quantile/count_values", "数值稳定性"],
     out_scope=["spill（TSDB-76）"],
     docs=["`docs/compatibility.md` §5.4"],
-    deps=["TSDB-42"], points=8, priority="Highest", sprint="S7",
+    deps=["TSDB-42"], points=8, priority="Highest", sprint="S7", done=True, commit="b79a492",
 )
 
 add(

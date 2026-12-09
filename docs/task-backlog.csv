@@ -288,7 +288,7 @@ As 查询引擎开发者, I want 实现 hash 分组与 topk/bottomk/quantile/cou
 - 边界条件: Given `topk(NaN, x)`，When 聚合，Then Semantic 错误
 - 边界条件: Given 直方图样本，When topk，Then 忽略而非报错
 - 异常与权限: Given 分组基数超限，When 聚合，Then Resource 错误
-- 非功能要求: Given 20k 序列 2 组，When 聚合，Then 与不聚合耗时差 <15%",Highest,8,EP5,EP5,S7,runtime,TSDB-42,Backlog
+- 非功能要求: Given 20k 序列 2 组，When 聚合，Then 与不聚合耗时差 <15%",Highest,8,EP5,EP5,S7,"runtime,done",TSDB-42,Done
 ,Story,[TSDB-47] 二元与集合算子内核,,"二元算子是当前 308 个语料用例的整块缺口，也是‘能不能当查询引擎用’的分界线。
 
 As 查询引擎开发者, I want 实现算术/比较/and-or-unless、on/ignoring、group 修饰与 bool, so that `a / b`、`a > 0`、`a unless b` 这类最常用的查询不再被拒绝.","- 正常流程: Given `a / on(job) b`，When 执行，Then 按 job 对齐并相除
