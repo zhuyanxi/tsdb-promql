@@ -100,6 +100,7 @@ pub mod backend_datafusion;
 // The adapter path: unchanged, and independent of the compiler features above.
 pub mod conformance;
 pub mod error;
+pub mod kernel;
 pub mod eval;
 pub mod execution_plan;
 pub mod hints;

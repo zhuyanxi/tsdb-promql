@@ -78,6 +78,16 @@ impl RangeWindow {
         })
     }
 
+    /// The window width this operator was built with.
+    pub fn range_ms(&self) -> i64 {
+        self.range_ms
+    }
+
+    /// The steps it evaluates.
+    pub fn steps(&self) -> &[i64] {
+        &self.steps
+    }
+
     fn load(&mut self) -> Result<()> {
         if self.loaded {
             return Ok(());

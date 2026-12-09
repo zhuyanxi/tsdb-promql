@@ -82,7 +82,9 @@ const RULES: &[Rule] = &[
     },
     Rule {
         module: "runtime",
-        crate_modules: &["error", "syntax", "semantics", "plan", "source"],
+        // `kernel` is pure arithmetic with no dependencies of its own, so the runtime and
+        // the legacy evaluator can share one implementation instead of two that drift.
+        crate_modules: &["error", "kernel", "syntax", "semantics", "plan", "source"],
         extern_crates: &["arrow", "futures", "serde", "serde_json", "regex", "thiserror"],
     },
     Rule {

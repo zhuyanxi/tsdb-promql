@@ -210,9 +210,12 @@ fn floats_of(points: &[Sample], function: &str) -> Result<Vec<(i64, f64)>> {
         .collect()
 }
 
-/// Prometheus' `extrapolatedRate`.
+/// Prometheus' `extrapolatedRate`, from the shared kernel.
 ///
-/// `range_start` is exclusive, `range_end` inclusive, both in milliseconds.
+/// `range_start` is exclusive, `range_end` inclusive, both in milliseconds. The
+/// implementation lives in [`crate::kernel`] so this path and the operator runtime cannot
+/// drift apart: a rate that is right in one and wrong in the other is worse than one that is
+/// wrong in both, because only the comparison notices.
 pub(crate) fn extrapolated_rate(
     points: &[(i64, f64)],
     range_start: i64,
@@ -280,31 +283,8 @@ pub(crate) fn extrapolated_rate(
 }
 
 /// Prometheus' `instantValue`: only the last two points count.
-pub(crate) fn last_two_rate(
-    points: &[(i64, f64)],
-    is_counter: bool,
-    is_rate: bool,
-) -> Option<f64> {
-    if points.len() < 2 {
-        return None;
-    }
-    let (previous_t, previous_value) = points[points.len() - 2];
-    let (last_t, last_value) = points[points.len() - 1];
-    let mut result = last_value - previous_value;
-    if is_counter && result < 0.0 {
-        // A reset inside the last interval: the counter restarted, so the last
-        // value is all the increase there was.
-        result = last_value;
-    }
-    if last_t == previous_t {
-        return None;
-    }
-    if is_rate {
-        let interval = (last_t - previous_t) as f64 / 1000.0;
-        Some(result / interval)
-    } else {
-        Some(result)
-    }
+pub(crate) fn last_two_rate(points: &[(i64, f64)], is_counter: bool, is_rate: bool) -> Option<f64> {
+    crate::kernel::last_two_rate(points, is_counter, is_rate)
 }
 
 /// What a `*_over_time` call computes from one series' window.
