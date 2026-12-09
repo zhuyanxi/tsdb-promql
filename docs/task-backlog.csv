@@ -254,7 +254,7 @@ As 查询引擎开发者, I want 实现按 step 取值：lookback 左开右闭�
 - 边界条件: Given at 15m（恰好 5m 前），When 取值，Then 无结果
 - 边界条件: Given stale 标记，When 取值，Then 序列消失
 - 异常与权限: Given lookback 为 0，When 取值，Then Semantic 错误
-- 非功能要求: Given 20k 序列 × 11 step，When 执行，Then 不重复读取同一窗口",Highest,5,EP5,EP5,S6,runtime,TSDB-41,Backlog
+- 非功能要求: Given 20k 序列 × 11 step，When 执行，Then 不重复读取同一窗口",Highest,5,EP5,EP5,S6,"runtime,done",TSDB-41,Done
 ,Story,[TSDB-43] RangeWindow 算子,,"窗口左开右闭是已确认的语义；跨块场景在现有测试里覆盖不足，而生产数据必然跨块。
 
 As 查询引擎开发者, I want 实现 `(t-range, t]` 切片、跨 chunk 连续与窗口内 stale 丢弃, so that `rate(x[5m])` 的窗口与 Prometheus 逐点一致.","- 正常流程: Given 窗口 `[5m]`，When 取值，Then 恰好 5 个点（不含左端）

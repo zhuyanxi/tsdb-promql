@@ -762,7 +762,7 @@ add(
     in_scope=["查找算法", "stale 处理", "边界测试"],
     out_scope=["范围窗口（TSDB-43）"],
     docs=["`docs/compatibility.md` §5.3"],
-    deps=["TSDB-41"], points=5, priority="Highest", sprint="S6",
+    deps=["TSDB-41"], points=5, priority="Highest", sprint="S6", done=True, commit="90bbbbd",
 )
 
 add(
