@@ -27,6 +27,7 @@
 //! Depend on `datafusion`. `arrow` is expected (it is the batch format), and the
 //! block layer is reached only through [`crate::source`], never directly.
 
+pub mod aggregate;
 pub mod batch;
 pub mod binary;
 pub mod extrapolate;
