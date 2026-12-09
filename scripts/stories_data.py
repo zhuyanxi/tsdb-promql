@@ -875,7 +875,7 @@ add(
     in_scope=["四类算子", "匹配与修饰", "结果标签规则"],
     out_scope=["直方图二元运算"],
     docs=["`docs/research-promql-engine.md` §5.1"],
-    deps=["TSDB-46"], points=8, priority="Highest", sprint="S7",
+    deps=["TSDB-46"], points=8, priority="Highest", sprint="S7", done=True, commit="0c10043",
 )
 
 add(

@@ -295,7 +295,7 @@ As 查询引擎开发者, I want 实现算术/比较/and-or-unless、on/ignoring
 - 边界条件: Given 一侧为空，When 执行，Then 结果为空而不是报错
 - 边界条件: Given `a > bool 0`，When 执行，Then 值为 0/1 且标签保留
 - 异常与权限: Given 未加 `group_left` 的一对多，When 执行，Then Semantic 错误
-- 非功能要求: Given 10k×10k 匹配，When 执行，Then 哈希构建一次、探测线性",Highest,8,EP5,EP5,S7,runtime,TSDB-46,Backlog
+- 非功能要求: Given 10k×10k 匹配，When 执行，Then 哈希构建一次、探测线性",Highest,8,EP5,EP5,S7,"runtime,done",TSDB-46,Done
 ,Story,[TSDB-48] 并行调度与确定性输出,,"实测 8 线程吞吐 3.8×（相对单线程），但 P95 是 P50 的 4–5 倍；确定性与尾延迟都要在设计里解决，而不是事后调。
 
 As SRE / 容量负责人, I want 按分区并行执行，输出按标签排序且两次运行逐字节一致, so that 并发不牺牲可复现性，基准与回归才有意义.","- 正常流程: Given 8 线程，When 执行，Then 吞吐 ≥3× 单线程
