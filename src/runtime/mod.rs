@@ -30,6 +30,7 @@
 pub mod batch;
 pub mod lookup;
 pub mod scan;
+pub mod window;
 
 use std::fmt;
 

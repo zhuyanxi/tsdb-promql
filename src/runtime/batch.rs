@@ -50,7 +50,12 @@ use crate::error::{Error, Result};
 /// The label column: flat `[name, value, name, value, …]` per row.
 pub const SERIES: &str = "series";
 /// The timestamp column, milliseconds since the epoch.
+///
+/// For an instant vector this is the sample's own time; for a matrix row it is the sample's
+/// time and [`STEP`] carries the evaluation step the row belongs to.
 pub const TIMESTAMP: &str = "timestamp";
+/// The evaluation step a matrix row belongs to; null for an instant vector.
+pub const STEP: &str = "step";
 /// The sample kind: 0 float, 1 integer histogram, 2 float histogram.
 pub const VALUE_KIND: &str = "value_kind";
 /// The `f64` value, when the kind says float.
@@ -124,6 +129,7 @@ pub fn batch_schema() -> SchemaRef {
             false,
         ),
         Field::new(TIMESTAMP, DataType::Int64, false),
+        Field::new(STEP, DataType::Int64, true),
         Field::new(VALUE_KIND, DataType::UInt8, false),
         Field::new(VALUE, DataType::Float64, true),
         Field::new(HISTOGRAM, DataType::Binary, true),
@@ -199,6 +205,26 @@ impl Batch {
             )));
         }
         Ok(column.value(row))
+    }
+
+    /// The evaluation step one row belongs to, when it is a matrix row.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Execution`] when the row is outside the batch.
+    pub fn step(&self, row: usize) -> Result<Option<i64>> {
+        let column = self.column::<Int64Array>(STEP)?;
+        if row >= column.len() {
+            return Err(Error::Execution(format!(
+                "row {row} is outside a batch of {}",
+                column.len()
+            )));
+        }
+        Ok(if column.is_null(row) {
+            None
+        } else {
+            Some(column.value(row))
+        })
     }
 
     /// The sample kind of one row.
@@ -296,6 +322,8 @@ fn kind_name(kind: ValueKind) -> &'static str {
 pub struct BatchBuilder {
     series: Vec<Vec<(String, String)>>,
     timestamps: Vec<i64>,
+    /// The step each row belongs to; `None` for an instant vector.
+    steps: Vec<Option<i64>>,
     kinds: Vec<u8>,
     values: Vec<Option<f64>>,
     histograms: Vec<Option<Vec<u8>>>,
@@ -307,6 +335,7 @@ impl BatchBuilder {
         Self {
             series: Vec::with_capacity(rows),
             timestamps: Vec::with_capacity(rows),
+            steps: Vec::with_capacity(rows),
             kinds: Vec::with_capacity(rows),
             values: Vec::with_capacity(rows),
             histograms: Vec::with_capacity(rows),
@@ -317,6 +346,7 @@ impl BatchBuilder {
     pub fn push_float(&mut self, series: Vec<(String, String)>, timestamp: i64, value: f64) {
         self.series.push(series);
         self.timestamps.push(timestamp);
+        self.steps.push(None);
         self.kinds.push(ValueKind::Float.tag());
         self.values.push(Some(value));
         self.histograms.push(None);
@@ -326,6 +356,7 @@ impl BatchBuilder {
     pub fn push_stale(&mut self, series: Vec<(String, String)>, timestamp: i64) {
         self.series.push(series);
         self.timestamps.push(timestamp);
+        self.steps.push(None);
         self.kinds.push(ValueKind::Stale.tag());
         self.values.push(None);
         self.histograms.push(None);
@@ -341,9 +372,30 @@ impl BatchBuilder {
     ) {
         self.series.push(series);
         self.timestamps.push(timestamp);
+        self.steps.push(None);
         self.kinds.push(kind.tag());
         self.values.push(None);
         self.histograms.push(Some(encoded));
+    }
+
+    /// Adds one row of a matrix: a sample belonging to the window at `step`.
+    ///
+    /// The sample keeps its own timestamp, so a gap left by a stale marker survives into
+    /// the consumer: `rate()` extrapolates using the timestamps, and collapsing them to the
+    /// step would make a gap invisible.
+    pub fn push_matrix_row(
+        &mut self,
+        series: Vec<(String, String)>,
+        step: i64,
+        timestamp: i64,
+        value: f64,
+    ) {
+        self.series.push(series);
+        self.timestamps.push(timestamp);
+        self.steps.push(Some(step));
+        self.kinds.push(ValueKind::Float.tag());
+        self.values.push(Some(value));
+        self.histograms.push(None);
     }
 
     /// How many rows have been added.
@@ -390,6 +442,7 @@ impl BatchBuilder {
         let batch = RecordBatch::try_new(batch_schema(), vec![
             Arc::new(series) as ArrayRef,
             Arc::new(Int64Array::from(self.timestamps)) as ArrayRef,
+            Arc::new(Int64Array::from(self.steps)) as ArrayRef,
             Arc::new(UInt8Array::from(self.kinds)) as ArrayRef,
             Arc::new(Float64Array::from(self.values)) as ArrayRef,
             Arc::new(BinaryArray::from_iter(
