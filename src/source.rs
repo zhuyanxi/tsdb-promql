@@ -46,13 +46,16 @@
 
 use std::sync::Arc;
 
-use tsdb_blockset::{
-    BlockSet, Cancellation, LabelMatcher, Labels, MergedSeriesSet, QueryStats, Sample,
-    SelectRequest, SeriesId,
-};
+use tsdb_blockset::{BlockSet, LabelMatcher, MergedSeriesSet, SelectRequest};
 
 use crate::error::{Error, Result};
 use crate::hints::SelectHints;
+
+// The boundary this module exists to hold: everything above it — the runtime, the
+// evaluator, the adapters — names these types through `source`, never through
+// `tsdb_blockset`. Re-exporting them here is what makes that possible, and
+// `tests/boundaries.rs` is what keeps anyone from going around it.
+pub use tsdb_blockset::{Cancellation, Labels, QueryStats, Sample, SampleValue, SeriesId};
 
 /// One series and the samples the query window needs.
 ///

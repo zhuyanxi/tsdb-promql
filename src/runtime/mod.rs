@@ -28,6 +28,7 @@
 //! block layer is reached only through [`crate::source`], never directly.
 
 pub mod batch;
+pub mod scan;
 
 use std::fmt;
 
