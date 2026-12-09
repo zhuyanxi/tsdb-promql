@@ -800,7 +800,7 @@ add(
     in_scope=["三个函数共用内核", "直方图分支的接口预留"],
     out_scope=["直方图桶相减（TSDB-59）"],
     docs=["`docs/compatibility.md` §5.4"],
-    deps=["TSDB-43"], points=8, priority="Highest", sprint="S6",
+    deps=["TSDB-43"], points=8, priority="Highest", sprint="S6", done=True, commit="0c1fb5f",
 )
 
 add(

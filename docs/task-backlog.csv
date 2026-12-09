@@ -268,7 +268,7 @@ As 查询引擎开发者, I want 把 1.1× 阈值、零值夹取与 reset 修正
 - 边界条件: Given 起点距窗口左端 >1.1 个间隔，When 外推，Then 只补半个间隔
 - 边界条件: Given 计数器中途归零，When 外推，Then 加回归零前值
 - 异常与权限: Given 窗口内不足 2 点，When 外推，Then 无结果而非 0
-- 非功能要求: Given 纯函数，When 单测，Then 无 I/O 依赖",Highest,8,EP5,EP5,S6,runtime,TSDB-43,Backlog
+- 非功能要求: Given 纯函数，When 单测，Then 无 I/O 依赖",Highest,8,EP5,EP5,S6,"runtime,done",TSDB-43,Done
 ,Story,[TSDB-45a] 函数内核迁移（现有 53 项）,,"当前 53 个函数的实现散在 `eval/functions/`，直接依赖旧 `Value`；迁移必须保持行为不变，否则等于用重构换回归。
 
 As 查询引擎开发者, I want 把已实现的 53 个函数迁到新运行时，签名驱动、两后端共用, so that 现有 433 个语料通过用例在重构后仍全部通过.","- 正常流程: Given 每个已实现函数，When 调用，Then 结果与旧实现一致

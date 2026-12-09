@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：29 / 71 个事项已完成（140 / 360 点）。**
+**进度：30 / 71 个事项已完成（148 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -63,7 +63,7 @@
 | 22 | TSDB-41 | Story | Scan 算子与分区 | Highest | 8 | S6 | TSDB-40 | ✅ |
 | 23 | TSDB-42 | Story | InstantLookup 算子 | Highest | 5 | S6 | TSDB-41 | ✅ |
 | 24 | TSDB-43 | Story | RangeWindow 算子 | Highest | 5 | S6 | TSDB-41 | ✅ |
-| 25 | TSDB-44 | Story | 外推内核（rate/increase/delta 共用） | Highest | 8 | S6 | TSDB-43 | ⬜ |
+| 25 | TSDB-44 | Story | 外推内核（rate/increase/delta 共用） | Highest | 8 | S6 | TSDB-43 | ✅ |
 | 26 | TSDB-45a | Story | 函数内核迁移（现有 53 项） | Highest | 8 | S7 | TSDB-44 | ⬜ |
 | 27 | TSDB-46 | Story | 聚合内核 | Highest | 8 | S7 | TSDB-42 | ⬜ |
 | 28 | TSDB-47 | Story | 二元与集合算子内核 | Highest | 8 | S7 | TSDB-46 | ⬜ |
@@ -1112,7 +1112,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP5 | Highest | 8 | S6 | #TSDB-43 | ⬜ 未完成 |
+| Story | EP5 | Highest | 8 | S6 | #TSDB-43 | ✅ 已完成（`0c1fb5f`） |
 
 #### 1. 用户故事
 
@@ -1126,11 +1126,11 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given 窗口覆盖两端，When 外推，Then 因子为 1
-- [ ] **边界条件**：Given 起点距窗口左端 >1.1 个间隔，When 外推，Then 只补半个间隔
-- [ ] **边界条件**：Given 计数器中途归零，When 外推，Then 加回归零前值
-- [ ] **异常与权限**：Given 窗口内不足 2 点，When 外推，Then 无结果而非 0
-- [ ] **非功能要求**：Given 纯函数，When 单测，Then 无 I/O 依赖
+- [x] **正常流程**：Given 窗口覆盖两端，When 外推，Then 因子为 1
+- [x] **边界条件**：Given 起点距窗口左端 >1.1 个间隔，When 外推，Then 只补半个间隔
+- [x] **边界条件**：Given 计数器中途归零，When 外推，Then 加回归零前值
+- [x] **异常与权限**：Given 窗口内不足 2 点，When 外推，Then 无结果而非 0
+- [x] **非功能要求**：Given 纯函数，When 单测，Then 无 I/O 依赖
 
 #### 4. 范围界定
 
