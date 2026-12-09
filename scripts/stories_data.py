@@ -781,7 +781,7 @@ add(
     in_scope=["切片算法", "跨块合并", "stale"],
     out_scope=["子查询窗口（TSDB-59 之后）"],
     docs=["`docs/compatibility.md` §5.3"],
-    deps=["TSDB-41"], points=5, priority="Highest", sprint="S6",
+    deps=["TSDB-41"], points=5, priority="Highest", sprint="S6", done=True, commit="3a0ad9a",
 )
 
 add(

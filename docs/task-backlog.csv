@@ -261,7 +261,7 @@ As 查询引擎开发者, I want 实现 `(t-range, t]` 切片、跨 chunk 连续
 - 边界条件: Given 序列跨 chunk，When 取窗口，Then 与单块结果一致
 - 边界条件: Given 窗口内含 stale，When 取值，Then 标记被丢弃但间隔保留
 - 异常与权限: Given 窗口为负值，When 构造，Then Semantic 错误
-- 非功能要求: Given 60 个点/窗口，When 取窗口，Then 单次分配",Highest,5,EP5,EP5,S6,runtime,TSDB-41,Backlog
+- 非功能要求: Given 60 个点/窗口，When 取窗口，Then 单次分配",Highest,5,EP5,EP5,S6,"runtime,done",TSDB-41,Done
 ,Story,[TSDB-44] 外推内核（rate/increase/delta 共用）,,"现有 21 条 rate 用例与语料的 100+ 外推用例已把这套规则钉住；内核化是把它从‘实现细节’变成‘可复用资产’。
 
 As 查询引擎开发者, I want 把 1.1× 阈值、零值夹取与 reset 修正实现为纯函数内核, so that 两个后端调用同一份外推逻辑，不会出现一边对一边错.","- 正常流程: Given 窗口覆盖两端，When 外推，Then 因子为 1

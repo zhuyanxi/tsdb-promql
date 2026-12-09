@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：28 / 71 个事项已完成（135 / 360 点）。**
+**进度：29 / 71 个事项已完成（140 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -62,7 +62,7 @@
 | 21 | TSDB-40 | Story | 批格式与流协议 | Highest | 5 | S5 | TSDB-34 | ✅ |
 | 22 | TSDB-41 | Story | Scan 算子与分区 | Highest | 8 | S6 | TSDB-40 | ✅ |
 | 23 | TSDB-42 | Story | InstantLookup 算子 | Highest | 5 | S6 | TSDB-41 | ✅ |
-| 24 | TSDB-43 | Story | RangeWindow 算子 | Highest | 5 | S6 | TSDB-41 | ⬜ |
+| 24 | TSDB-43 | Story | RangeWindow 算子 | Highest | 5 | S6 | TSDB-41 | ✅ |
 | 25 | TSDB-44 | Story | 外推内核（rate/increase/delta 共用） | Highest | 8 | S6 | TSDB-43 | ⬜ |
 | 26 | TSDB-45a | Story | 函数内核迁移（现有 53 项） | Highest | 8 | S7 | TSDB-44 | ⬜ |
 | 27 | TSDB-46 | Story | 聚合内核 | Highest | 8 | S7 | TSDB-42 | ⬜ |
@@ -1072,7 +1072,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP5 | Highest | 5 | S6 | #TSDB-41 | ⬜ 未完成 |
+| Story | EP5 | Highest | 5 | S6 | #TSDB-41 | ✅ 已完成（`3a0ad9a`） |
 
 #### 1. 用户故事
 
@@ -1086,11 +1086,11 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given 窗口 `[5m]`，When 取值，Then 恰好 5 个点（不含左端）
-- [ ] **边界条件**：Given 序列跨 chunk，When 取窗口，Then 与单块结果一致
-- [ ] **边界条件**：Given 窗口内含 stale，When 取值，Then 标记被丢弃但间隔保留
-- [ ] **异常与权限**：Given 窗口为负值，When 构造，Then Semantic 错误
-- [ ] **非功能要求**：Given 60 个点/窗口，When 取窗口，Then 单次分配
+- [x] **正常流程**：Given 窗口 `[5m]`，When 取值，Then 恰好 5 个点（不含左端）
+- [x] **边界条件**：Given 序列跨 chunk，When 取窗口，Then 与单块结果一致
+- [x] **边界条件**：Given 窗口内含 stale，When 取值，Then 标记被丢弃但间隔保留
+- [x] **异常与权限**：Given 窗口为负值，When 构造，Then Semantic 错误
+- [x] **非功能要求**：Given 60 个点/窗口，When 取窗口，Then 单次分配
 
 #### 4. 范围界定
 
