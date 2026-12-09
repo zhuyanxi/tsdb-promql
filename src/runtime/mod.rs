@@ -28,6 +28,7 @@
 //! block layer is reached only through [`crate::source`], never directly.
 
 pub mod batch;
+pub mod binary;
 pub mod extrapolate;
 pub mod lookup;
 pub mod scan;
