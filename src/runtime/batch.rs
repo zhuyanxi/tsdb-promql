@@ -71,6 +71,13 @@ pub enum ValueKind {
     IntHistogram,
     /// A native histogram with float counts.
     FloatHistogram,
+    /// A stale marker.
+    ///
+    /// Prometheus closes a series with a sample carrying a reserved `NaN` payload; the
+    /// lookup operator uses it to know the series ended. It is a kind rather than a `NaN`
+    /// bit pattern because an operator that mistook it for data would emit `NaN` values
+    /// that look like a real (if unlucky) sample.
+    Stale,
 }
 
 impl ValueKind {
@@ -80,6 +87,7 @@ impl ValueKind {
             ValueKind::Float => 0,
             ValueKind::IntHistogram => 1,
             ValueKind::FloatHistogram => 2,
+            ValueKind::Stale => 3,
         }
     }
 
@@ -94,6 +102,7 @@ impl ValueKind {
             0 => ValueKind::Float,
             1 => ValueKind::IntHistogram,
             2 => ValueKind::FloatHistogram,
+            3 => ValueKind::Stale,
             other => {
                 return Err(Error::Execution(format!(
                     "value_kind {other} is not a sample kind this build knows"
@@ -275,6 +284,7 @@ fn kind_name(kind: ValueKind) -> &'static str {
         ValueKind::Float => "a float",
         ValueKind::IntHistogram => "an integer histogram",
         ValueKind::FloatHistogram => "a float histogram",
+        ValueKind::Stale => "a stale marker",
     }
 }
 
@@ -309,6 +319,15 @@ impl BatchBuilder {
         self.timestamps.push(timestamp);
         self.kinds.push(ValueKind::Float.tag());
         self.values.push(Some(value));
+        self.histograms.push(None);
+    }
+
+    /// Adds one stale marker.
+    pub fn push_stale(&mut self, series: Vec<(String, String)>, timestamp: i64) {
+        self.series.push(series);
+        self.timestamps.push(timestamp);
+        self.kinds.push(ValueKind::Stale.tag());
+        self.values.push(None);
         self.histograms.push(None);
     }
 

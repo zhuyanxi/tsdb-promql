@@ -198,6 +198,9 @@ impl<C: SeriesCursor + Send> Operator for ScanOperator<C> {
                     // this build knows without a wildcard arm.
                     let _ = value;
                 }
+                SampleValue::Float(value) if is_stale(value) => {
+                    builder.push_stale(current.labels.clone(), timestamp);
+                }
                 SampleValue::Float(value) => {
                     builder.push_float(current.labels.clone(), timestamp, value);
                 }
@@ -225,6 +228,14 @@ impl<C: SeriesCursor + Send> Operator for ScanOperator<C> {
         }
         Some(builder.finish())
     }
+}
+
+/// True when a float is Prometheus' reserved stale marker.
+///
+/// The payload is `0x7ff0000000000002`; it is compared here rather than carried as a flag
+/// so the scan reads the data exactly as it was stored.
+fn is_stale(value: f64) -> bool {
+    value.to_bits() == 0x7ff0_0000_0000_0002
 }
 
 /// Encodes a sample for the `histogram` column.
