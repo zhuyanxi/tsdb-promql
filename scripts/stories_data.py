@@ -743,7 +743,7 @@ add(
     in_scope=["Scan 算子", "分区策略", "取消传播"],
     out_scope=["索引级并行（blockset 内部）"],
     docs=["`docs/performance.md` §4.2"],
-    deps=["TSDB-40"], points=8, priority="Highest", sprint="S6",
+    deps=["TSDB-40"], points=8, priority="Highest", sprint="S6", done=True, commit="2f01471",
 )
 
 add(

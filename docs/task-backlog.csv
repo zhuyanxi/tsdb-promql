@@ -247,7 +247,7 @@ As 查询引擎开发者, I want 定义 RecordBatch 的列约定与流式出口�
 As 平台/存储开发者, I want 把 SeriesSource 的序列按哈希分区并转为批流，保证同一序列不跨分区, so that 并行执行不破坏序列完整性，结果与单线程一致.","- 正常流程: Given 20k 序列与 4 分区，When 扫描，Then 每序列只出现在一个分区
 - 边界条件: Given 1 分区，When 扫描，Then 吞吐不低于现有 12.5 万序列/s
 - 异常与权限: Given 分区中途取消，When 消费，Then 返回 Cancelled 而非部分结果
-- 非功能要求: Given 分区数变化，When 跑语料，Then 结果逐值一致",Highest,8,EP5,EP5,S6,runtime,TSDB-40,Backlog
+- 非功能要求: Given 分区数变化，When 跑语料，Then 结果逐值一致",Highest,8,EP5,EP5,S6,"runtime,done",TSDB-40,Done
 ,Story,[TSDB-42] InstantLookup 算子,,"语料 `up` 在 14m/15m 的对照用例专门盯这条边界；旧实现因为少一个样本点（`xN` 语义读错）在 930 个用例上出现过‘无数据’。
 
 As 查询引擎开发者, I want 实现按 step 取值：lookback 左开右闭、stale 后序列消失, so that instant 查询的语义与 Prometheus 完全一致.","- 正常流程: Given 样本在 10m、查询 at 14m、lookback 5m，When 取值，Then 得到该样本

@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：26 / 71 个事项已完成（122 / 360 点）。**
+**进度：27 / 71 个事项已完成（130 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -60,7 +60,7 @@
 | 19 | TSDB-34 | Story | LogicalPlan IR 定义 | Highest | 8 | S4 | TSDB-29 | ✅ |
 | 20 | TSDB-35 | Story | AST → LogicalPlan 构建器 | Highest | 8 | S5 | TSDB-34 | ✅ |
 | 21 | TSDB-40 | Story | 批格式与流协议 | Highest | 5 | S5 | TSDB-34 | ✅ |
-| 22 | TSDB-41 | Story | Scan 算子与分区 | Highest | 8 | S6 | TSDB-40 | ⬜ |
+| 22 | TSDB-41 | Story | Scan 算子与分区 | Highest | 8 | S6 | TSDB-40 | ✅ |
 | 23 | TSDB-42 | Story | InstantLookup 算子 | Highest | 5 | S6 | TSDB-41 | ⬜ |
 | 24 | TSDB-43 | Story | RangeWindow 算子 | Highest | 5 | S6 | TSDB-41 | ⬜ |
 | 25 | TSDB-44 | Story | 外推内核（rate/increase/delta 共用） | Highest | 8 | S6 | TSDB-43 | ⬜ |
@@ -993,7 +993,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP5 | Highest | 8 | S6 | #TSDB-40 | ⬜ 未完成 |
+| Story | EP5 | Highest | 8 | S6 | #TSDB-40 | ✅ 已完成（`2f01471`） |
 
 #### 1. 用户故事
 
@@ -1007,10 +1007,10 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given 20k 序列与 4 分区，When 扫描，Then 每序列只出现在一个分区
-- [ ] **边界条件**：Given 1 分区，When 扫描，Then 吞吐不低于现有 12.5 万序列/s
-- [ ] **异常与权限**：Given 分区中途取消，When 消费，Then 返回 Cancelled 而非部分结果
-- [ ] **非功能要求**：Given 分区数变化，When 跑语料，Then 结果逐值一致
+- [x] **正常流程**：Given 20k 序列与 4 分区，When 扫描，Then 每序列只出现在一个分区
+- [x] **边界条件**：Given 1 分区，When 扫描，Then 吞吐不低于现有 12.5 万序列/s
+- [x] **异常与权限**：Given 分区中途取消，When 消费，Then 返回 Cancelled 而非部分结果
+- [x] **非功能要求**：Given 分区数变化，When 跑语料，Then 结果逐值一致
 
 #### 4. 范围界定
 
