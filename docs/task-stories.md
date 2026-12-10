@@ -80,7 +80,7 @@
 | 39 | TSDB-36 | Story | 选择器剪枝与投影裁剪 | High | 5 | S5 | TSDB-35 | ✅ |
 | 40 | TSDB-37 | Story | 步长网格折叠与常量折叠 | High | 5 | S5 | TSDB-35 | ✅ |
 | 41 | TSDB-39 | Task | 计划渲染与快照测试 | High | 3 | S5 | TSDB-35 | ✅ |
-| 42 | TSDB-45b | Story | 函数新增（38 项缺失） | High | 8 | backlog | TSDB-45a | ⬜ |
+| 42 | TSDB-45b | Story | 函数新增（38 项缺失，已实现 21） | High | 8 | backlog | TSDB-45a | ⬜ |
 | 43 | TSDB-48 | Story | 并行调度与确定性输出 | High | 5 | backlog | TSDB-47 | ⬜ |
 | 44 | TSDB-50 | Story | LogicalPlan → ExecutionPlan 骨架 | High | 8 | backlog | TSDB-39 | ⬜ |
 | 45 | TSDB-51 | Story | Scan 表提供者 | High | 5 | backlog | TSDB-50 | ⬜ |
@@ -1771,7 +1771,7 @@ TSDB-14 已给出类别枚举与按类别聚合，报告需要把这套分类贯
 - **关联文档/API**：`docs/research-promql-engine.md` §4 D7
 - **前置依赖**：需先完成 #TSDB-35
 
-### 42. TSDB-45b · 函数新增（38 项缺失）
+### 42. TSDB-45b · 函数新增（38 项缺失，已实现 21）
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|

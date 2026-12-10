@@ -823,7 +823,7 @@ add(
 )
 
 add(
-    key="TSDB-45b", epic="EP5", kind="Story", title="函数新增（38 项缺失）",
+    key="TSDB-45b", epic="EP5", kind="Story", title="函数新增（38 项缺失，已实现 21）",
     role="查询引擎开发者",
     want="补齐 91 项签名中尚未实现的 38 个函数",
     so_that="函数覆盖矩阵达到 91/91，语料不再因‘函数未实现’而跳过",

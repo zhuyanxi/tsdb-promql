@@ -132,7 +132,7 @@
 | TSDB-43 | Story | RangeWindow 算子 | Highest | 5 | S6 | TSDB-41 | ✅ |
 | TSDB-44 | Story | 外推内核（rate/increase/delta 共用） | Highest | 8 | S6 | TSDB-43 | ✅ |
 | TSDB-45a | Story | 函数内核迁移（现有 53 项） | Highest | 8 | S7 | TSDB-44 | ✅ |
-| TSDB-45b | Story | 函数新增（38 项缺失） | High | 8 | backlog | TSDB-45a | ⬜ |
+| TSDB-45b | Story | 函数新增（38 项缺失，已实现 21） | High | 8 | backlog | TSDB-45a | ⬜ |
 | TSDB-46 | Story | 聚合内核 | Highest | 8 | S7 | TSDB-42 | ✅ |
 | TSDB-47 | Story | 二元与集合算子内核 | Highest | 8 | S7 | TSDB-46 | ✅ |
 | TSDB-48 | Story | 并行调度与确定性输出 | High | 5 | backlog | TSDB-47 | ⬜ |
