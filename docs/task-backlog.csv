@@ -274,7 +274,7 @@ As 查询引擎开发者, I want 把 1.1× 阈值、零值夹取与 reset 修正
 As 查询引擎开发者, I want 把已实现的 53 个函数迁到新运行时，签名驱动、两后端共用, so that 现有 433 个语料通过用例在重构后仍全部通过.","- 正常流程: Given 每个已实现函数，When 调用，Then 结果与旧实现一致
 - 边界条件: Given 直方图入参，When 调用只支持浮点的函数，Then 按规则跳过或拒绝
 - 异常与权限: Given 参数类型错，When 调用，Then Semantic 错误
-- 非功能要求: Given 语料，When 跑，Then 通过数 ≥433 且 0 回归",Highest,8,EP5,EP5,S7,runtime,TSDB-44,Backlog
+- 非功能要求: Given 语料，When 跑，Then 通过数 ≥433 且 0 回归",Highest,8,EP5,EP5,S7,"runtime,done",TSDB-44,Done
 ,Story,[TSDB-45b] 函数新增（38 项缺失）,,"差集已算清：日期时间 9 项、`histogram_*` 8 项、`ts_of_*`/首末值 5 项、`info`/`integral`/`mad_over_time`/`min_of`/`max_of`/`sort_by_label*` 等其余项。
 
 As 查询引擎开发者, I want 补齐 91 项签名中尚未实现的 38 个函数, so that 函数覆盖矩阵达到 91/91，语料不再因‘函数未实现’而跳过.","- 正常流程: Given 任务清单中的函数，When 调用，Then 与 Prometheus 逐值一致

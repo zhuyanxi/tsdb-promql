@@ -819,7 +819,7 @@ add(
     in_scope=["53 项迁移", "签名驱动调用", "行为对照"],
     out_scope=["新增 38 项（TSDB-45b）"],
     docs=["`docs/compatibility.md` §2"],
-    deps=["TSDB-44"], points=8, priority="Highest", sprint="S7",
+    deps=["TSDB-44"], points=8, priority="Highest", sprint="S7", done=True, commit="38c1f9d",
 )
 
 add(

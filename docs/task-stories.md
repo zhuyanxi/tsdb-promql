@@ -3,7 +3,7 @@
 > 由 `scripts/gen_task_stories.py` 从 `scripts/stories_data.py` 生成；与 `docs/task-backlog.md`、`docs/task-backlog.csv` 是同一份数据的三种渲染，本文是详细版。改内容请改数据，不要手改本文。
 > 调研依据：`docs/research-promql-engine.md`。
 
-**进度：32 / 71 个事项已完成（164 / 360 点）。**
+**进度：33 / 71 个事项已完成（172 / 360 点）。**
 
 ## 1. 怎么读这份文档
 
@@ -64,7 +64,7 @@
 | 23 | TSDB-42 | Story | InstantLookup 算子 | Highest | 5 | S6 | TSDB-41 | ✅ |
 | 24 | TSDB-43 | Story | RangeWindow 算子 | Highest | 5 | S6 | TSDB-41 | ✅ |
 | 25 | TSDB-44 | Story | 外推内核（rate/increase/delta 共用） | Highest | 8 | S6 | TSDB-43 | ✅ |
-| 26 | TSDB-45a | Story | 函数内核迁移（现有 53 项） | Highest | 8 | S7 | TSDB-44 | ⬜ |
+| 26 | TSDB-45a | Story | 函数内核迁移（现有 53 项） | Highest | 8 | S7 | TSDB-44 | ✅ |
 | 27 | TSDB-46 | Story | 聚合内核 | Highest | 8 | S7 | TSDB-42 | ✅ |
 | 28 | TSDB-47 | Story | 二元与集合算子内核 | Highest | 8 | S7 | TSDB-46 | ✅ |
 | 29 | TSDB-49 | Story | 结果组装三形态 | Highest | 3 | S7 | TSDB-46 | ⬜ |
@@ -1151,7 +1151,7 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP5 | Highest | 8 | S7 | #TSDB-44 | ⬜ 未完成 |
+| Story | EP5 | Highest | 8 | S7 | #TSDB-44 | ✅ 已完成（`38c1f9d`） |
 
 #### 1. 用户故事
 
@@ -1165,10 +1165,10 @@ Cargo 的 feature 图只能保证正向依赖（上层编译需要下层），�
 
 #### 3. 验收标准 (Acceptance Criteria)
 
-- [ ] **正常流程**：Given 每个已实现函数，When 调用，Then 结果与旧实现一致
-- [ ] **边界条件**：Given 直方图入参，When 调用只支持浮点的函数，Then 按规则跳过或拒绝
-- [ ] **异常与权限**：Given 参数类型错，When 调用，Then Semantic 错误
-- [ ] **非功能要求**：Given 语料，When 跑，Then 通过数 ≥433 且 0 回归
+- [x] **正常流程**：Given 每个已实现函数，When 调用，Then 结果与旧实现一致
+- [x] **边界条件**：Given 直方图入参，When 调用只支持浮点的函数，Then 按规则跳过或拒绝
+- [x] **异常与权限**：Given 参数类型错，When 调用，Then Semantic 错误
+- [x] **非功能要求**：Given 语料，When 跑，Then 通过数 ≥433 且 0 回归
 
 #### 4. 范围界定
 
