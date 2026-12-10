@@ -229,7 +229,7 @@ As 查询引擎开发者, I want 合并重复 step、折叠纯标量表达式、
 As 平台/存储开发者, I want 把可下推的聚合（单指标、无二元依赖）推到 Scan 之后提前做, so that 宽序列集在进入上层前先被压缩，内存峰值下降.","- 正常流程: Given `sum by (job)`，When 优化，Then 聚合标记为可下推并在白名单内
 - 边界条件: Given 聚合上游有二元算子，When 优化，Then 不下推
 - 异常与权限: Given 下推后结果偏差，When 差分，Then 视为 bug 并回退该规则
-- 非功能要求: Given 关闭下推，When 运行，Then 结果完全一致",Medium,5,EP4,EP4,,"plan,done",TSDB-35,Done
+- 非功能要求: Given 关闭下推，When 运行，Then 结果完全一致",Medium,5,EP4,EP4,S5,"plan,done",TSDB-35,Done
 ,Task,[TSDB-39] 计划渲染与快照测试,,"上游社区项目用 plan-pin 守住计划形状；没有它，优化器会悄悄改变执行方式，而语料值比对可能仍然通过（值对、计划错）。
 
 As 查询引擎开发者, I want 把逻辑/物理计划渲染成稳定文本并入库为快照, so that 任何优化器改动都必须显式修改快照并通过评审.","- 正常流程: Given 一条查询，When 渲染，Then 输出含节点树与每个 selector 的 `[mint,maxt)`

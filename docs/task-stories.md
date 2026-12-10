@@ -102,7 +102,7 @@
 | 61 | TSDB-80 | Task | explain 输出 | High | 3 | backlog | TSDB-39 | ⬜ |
 | 62 | TSDB-15 | Task | 可观测性骨架 | Medium | 3 | S0 | TSDB-12 | ⬜ |
 | 63 | TSDB-26 | Task | parser 模糊测试 | Medium | 3 | S2 | TSDB-23 | ⬜ |
-| 64 | TSDB-38 | Story | 安全聚合下推 | Medium | 5 | backlog | TSDB-35 | ✅ |
+| 64 | TSDB-38 | Story | 安全聚合下推 | Medium | 5 | S5 | TSDB-35 | ✅ |
 | 65 | TSDB-54 | Story | 内存池与并行接入 | Medium | 5 | backlog | TSDB-53 | ⬜ |
 | 66 | TSDB-64 | Story | 其余函数（8 项） | Medium | 5 | backlog | TSDB-45a | ⬜ |
 | 67 | TSDB-65 | Story | 实验语法 flag 四组 | Medium | 5 | backlog | TSDB-62 | ⬜ |
@@ -120,10 +120,10 @@
 | S2 | 7 项：TSDB-21, TSDB-22, TSDB-25, TSDB-27, TSDB-70, TSDB-23, TSDB-26 | 25 |
 | S3 | 4 项：TSDB-28, TSDB-29, TSDB-30, TSDB-67 | 26 |
 | S4 | 4 项：TSDB-31, TSDB-32, TSDB-33, TSDB-34 | 23 |
-| S5 | 5 项：TSDB-35, TSDB-40, TSDB-36, TSDB-37, TSDB-39 | 26 |
+| S5 | 6 项：TSDB-35, TSDB-40, TSDB-36, TSDB-37, TSDB-39, TSDB-38 | 31 |
 | S6 | 4 项：TSDB-41, TSDB-42, TSDB-43, TSDB-44 | 26 |
 | S7 | 4 项：TSDB-45a, TSDB-46, TSDB-47, TSDB-49 | 27 |
-| backlog | 32 项：TSDB-57, TSDB-60, TSDB-61, TSDB-68, TSDB-45b, TSDB-48, TSDB-50, TSDB-51, TSDB-52, TSDB-53, TSDB-55, TSDB-58, TSDB-59, TSDB-63, TSDB-62, TSDB-66, TSDB-69, TSDB-71, TSDB-81, TSDB-73, TSDB-74, TSDB-75, TSDB-78, TSDB-80, TSDB-38, TSDB-54, TSDB-64, TSDB-65, TSDB-72, TSDB-76, TSDB-79, TSDB-77 | 170 |
+| backlog | 31 项：TSDB-57, TSDB-60, TSDB-61, TSDB-68, TSDB-45b, TSDB-48, TSDB-50, TSDB-51, TSDB-52, TSDB-53, TSDB-55, TSDB-58, TSDB-59, TSDB-63, TSDB-62, TSDB-66, TSDB-69, TSDB-71, TSDB-81, TSDB-73, TSDB-74, TSDB-75, TSDB-78, TSDB-80, TSDB-54, TSDB-64, TSDB-65, TSDB-72, TSDB-76, TSDB-79, TSDB-77 | 165 |
 
 ## 3. 故事明细（按执行顺序）
 
@@ -2630,7 +2630,7 @@ TSDB-14 已给出类别枚举与按类别聚合，报告需要把这套分类贯
 
 | 类型 | Epic | 优先级 | 故事点 | Sprint | 前置依赖 | Done |
 |---|---|---|---:|---|---|---|
-| Story | EP4 | Medium | 5 | backlog | #TSDB-35 | ✅ 已完成（`09bd07f`） |
+| Story | EP4 | Medium | 5 | S5 | #TSDB-35 | ✅ 已完成（`09bd07f`） |
 
 #### 1. 用户故事
 

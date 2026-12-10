@@ -60,12 +60,12 @@
 | S2 | TSDB-21, TSDB-22, TSDB-23, TSDB-25, TSDB-26, TSDB-27, TSDB-70 | 25 | 语法完整 + 语料解析门禁 |
 | S3 | TSDB-28, TSDB-29, TSDB-30, TSDB-67 | 26 | 语义与 conformance crate |
 | S4 | TSDB-31, TSDB-32, TSDB-33, TSDB-34 | 23 | 语义 golden + 逻辑 IR |
-| S5 | TSDB-35, TSDB-36, TSDB-37, TSDB-39, TSDB-40 | 26 | 计划构建 + 剪枝 + 批协议 |
+| S5 | TSDB-35, TSDB-36, TSDB-37, TSDB-38, TSDB-39, TSDB-40 | 31 | 计划构建 + 剪枝 + 批协议 |
 | S6 | TSDB-41, TSDB-42, TSDB-43, TSDB-44 | 26 | 扫描/窗口/外推内核 |
 | S7 | TSDB-45a, TSDB-46, TSDB-47, TSDB-49 | 27 | 聚合/二元 + 函数迁移（M2 出口） |
-| backlog | 32 项（见 §4） | 170 | M3–M6 |
+| backlog | 31 项（见 §4） | 165 | M3–M6 |
 
-已排期点数：**190**；未排期点数：**170**。
+已排期点数：**195**；未排期点数：**165**。
 
 > 排期假设：S0–S7 共 8 个双周 Sprint，每 Sprint 24–26 点（一名工程师 + 助手）。
 > 未排期部分不是『以后再说』，而是明确的 M3–M6 工作，排在 S7 之后按同一节奏推进。
@@ -119,7 +119,7 @@
 | TSDB-35 | Story | AST → LogicalPlan 构建器 | Highest | 8 | S5 | TSDB-34 | ✅ |
 | TSDB-36 | Story | 选择器剪枝与投影裁剪 | High | 5 | S5 | TSDB-35 | ✅ |
 | TSDB-37 | Story | 步长网格折叠与常量折叠 | High | 5 | S5 | TSDB-35 | ✅ |
-| TSDB-38 | Story | 安全聚合下推 | Medium | 5 | backlog | TSDB-35 | ✅ |
+| TSDB-38 | Story | 安全聚合下推 | Medium | 5 | S5 | TSDB-35 | ✅ |
 | TSDB-39 | Task | 计划渲染与快照测试 | High | 3 | S5 | TSDB-35 | ✅ |
 
 ### EP5 · Native runtime: vectorized operators
