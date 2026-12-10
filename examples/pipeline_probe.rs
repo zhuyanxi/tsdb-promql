@@ -20,6 +20,10 @@
 //! `--all` measures every case; the default measures only the cases the legacy path skipped,
 //! which is the number worth knowing: how much of the unexplored corpus the new pipeline
 //! already answers.
+//!
+//! Every wrong case is written to `target/wrong.tsv` with its file, line, expression and the
+//! difference, so a pass over the bucket starts from data. The first cluster analysed that way
+//! is written up in `docs/finding-instant-sample-time.md`.
 
 #[path = "../tests/support/mod.rs"]
 mod support;
