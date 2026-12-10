@@ -339,6 +339,7 @@ fn main() {
     let mut totals: HashMap<&str, usize> = HashMap::new();
     let mut blocked_by_cause: BTreeMap<String, usize> = BTreeMap::new();
     let mut wrong_examples: Vec<String> = Vec::new();
+    let mut wrong_dump: Vec<String> = Vec::new();
     let mut passed_examples: Vec<String> = Vec::new();
     let mut considered = 0usize;
 
@@ -374,6 +375,7 @@ fn main() {
                         wrong_examples
                             .push(format!("{name}:{} {} — {reason}", case.line, case.expression));
                     }
+                    wrong_dump.push(format!("{name}\t{}\t{}\t{reason}", case.line, case.expression));
                 }
                 Outcome::Blocked(reason) => {
                     *totals.entry("blocked").or_insert(0) += 1;
@@ -406,6 +408,10 @@ fn main() {
         for example in &wrong_examples {
             println!("  {example}");
         }
+    }
+    let dump_path = "target/wrong.tsv";
+    if std::fs::write(dump_path, wrong_dump.join("\n") + "\n").is_ok() {
+        println!("\nevery wrong case written to {dump_path}");
     }
     println!("\nblocked, by cause:");
     let mut causes: Vec<(String, usize)> = blocked_by_cause.into_iter().collect();

@@ -79,6 +79,11 @@ harness = false
 name = "concurrency"
 harness = false
 
+[[example]]
+name = "pipeline_probe"
+# The probe runs the operator runtime; without it there is no pipeline to probe.
+required-features = ["runtime"]
+
 [[bench]]
 name = "memory"
 harness = false

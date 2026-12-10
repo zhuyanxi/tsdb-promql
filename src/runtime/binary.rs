@@ -85,6 +85,13 @@ pub struct BinaryJoin {
     op: BinaryOp,
     matching: VectorMatching,
     return_bool: bool,
+    /// Whether each side is a scalar, decided by the plan.
+    ///
+    /// Not guessed from "the rows have no labels": `sum(x)` also has no labels, and treating
+    /// it as a scalar made `avg(foo) - 52` answer with the aggregation's own value instead of
+    /// the difference. The plan knows which nodes are scalars; the operator asks.
+    lhs_scalar: bool,
+    rhs_scalar: bool,
     /// Steps in ascending order, filled on load.
     steps: Vec<i64>,
     loaded: bool,
@@ -102,6 +109,8 @@ impl BinaryJoin {
         op: BinaryOp,
         matching: VectorMatching,
         return_bool: bool,
+        lhs_scalar: bool,
+        rhs_scalar: bool,
     ) -> Self {
         Self {
             lhs,
@@ -109,6 +118,8 @@ impl BinaryJoin {
             op,
             matching,
             return_bool,
+            lhs_scalar,
+            rhs_scalar,
             steps: Vec::new(),
             loaded: false,
             position: (0, 0),
@@ -203,12 +214,8 @@ impl BinaryJoin {
         if matches!(self.op, BinaryOp::And | BinaryOp::Or | BinaryOp::Unless) {
             return Ok(self.set_step(left, right, rhs_by_key));
         }
-        // One side is a scalar when every row carries no labels: a scalar expression is one
-        // row per step with an empty label set.
-        let lhs_scalar = left.iter().all(|row| row.0.is_empty());
-        let rhs_scalar = right.iter().all(|row| row.0.is_empty());
-        if lhs_scalar || rhs_scalar {
-            return self.scalar_step(left, right, lhs_scalar);
+        if self.lhs_scalar || self.rhs_scalar {
+            return self.scalar_step(left, right, self.lhs_scalar);
         }
 
         let mut out = Vec::new();
@@ -589,6 +596,8 @@ mod tests {
             BinaryOp::Div,
             matching(&["job"], true, Cardinality::OneToOne),
             false,
+            false,
+            false,
         );
         let rows = rows(join).expect("joins");
         assert_eq!(rows.len(), 1);
@@ -610,6 +619,8 @@ mod tests {
             BinaryOp::Add,
             matching(&["job"], true, Cardinality::OneToOne),
             false,
+            false,
+            false,
         );
         assert!(rows(join).expect("joins").is_empty());
     }
@@ -624,7 +635,7 @@ mod tests {
             10 * SECOND,
         );
         let rhs = Box::new(Scalar::new(0.0, vec![10 * SECOND]));
-        let join = BinaryJoin::new(lhs, rhs, BinaryOp::Gtr, VectorMatching::default(), true);
+        let join = BinaryJoin::new(lhs, rhs, BinaryOp::Gtr, VectorMatching::default(), true, false, true);
         let mut rows = rows(join).expect("joins");
         rows.sort_by(|left, right| left.0.cmp(&right.0));
         assert_eq!(rows.len(), 2);
@@ -647,7 +658,7 @@ mod tests {
             10 * SECOND,
         );
         let rhs = Box::new(Scalar::new(0.0, vec![10 * SECOND]));
-        let join = BinaryJoin::new(lhs, rhs, BinaryOp::Gtr, VectorMatching::default(), false);
+        let join = BinaryJoin::new(lhs, rhs, BinaryOp::Gtr, VectorMatching::default(), false, false, true);
         let rows = rows(join).expect("joins");
         assert_eq!(rows.len(), 1, "only the series above zero survives");
         assert_eq!(rows[0].1, 1.0, "the value is the left one, not a boolean");
@@ -673,6 +684,8 @@ mod tests {
             BinaryOp::Div,
             matching(&["job"], true, Cardinality::OneToOne),
             false,
+            false,
+            false,
         );
         let error = rows(join).expect_err("duplicate series");
         assert_eq!(error.category(), crate::error::Category::Semantic, "{error}");
@@ -695,12 +708,49 @@ mod tests {
             BinaryOp::Div,
             matching(&["job"], true, Cardinality::ManyToOne),
             false,
+            false,
+            false,
         );
         let rows = rows(join).expect("joins");
         assert_eq!(rows.len(), 2);
         let mut values: Vec<f64> = rows.iter().map(|(_, value)| *value).collect();
         values.sort_by(|a, b| a.partial_cmp(b).unwrap());
         assert_eq!(values, vec![5.0, 10.0]);
+    }
+
+    #[test]
+    fn a_label_less_vector_is_not_a_scalar() {
+        // `avg(foo) - 52`: the aggregation has no labels and is still a vector. Treating it as
+        // a scalar answered with `avg(foo)`'s own value, which is right in shape and wrong in
+        // value — the corpus caught it.
+        let lhs = multi(Vec::new(), 10 * SECOND); // an empty vector stands in for `avg(foo)`
+        let rhs = Box::new(Scalar::new(52.0, vec![10 * SECOND]));
+        let join = BinaryJoin::new(
+            lhs,
+            rhs,
+            BinaryOp::Sub,
+            VectorMatching::default(),
+            false,
+            false, // a vector, despite having no labels
+            true,
+        );
+        assert!(rows(join).expect("joins").is_empty(), "an empty vector minus a scalar is empty");
+
+        // The scalar on the left and a vector on the right still subtracts element-wise.
+        let lhs = Box::new(Scalar::new(52.0, vec![10 * SECOND]));
+        let rhs = multi(vec![("foo", Vec::new(), 10.0)], 10 * SECOND);
+        let join = BinaryJoin::new(
+            lhs,
+            rhs,
+            BinaryOp::Sub,
+            VectorMatching::default(),
+            false,
+            true,
+            false,
+        );
+        let rows = rows(join).expect("joins");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].1, 42.0);
     }
 
     #[test]
@@ -714,6 +764,8 @@ mod tests {
             rhs,
             BinaryOp::Div,
             VectorMatching::default(),
+            false,
+            false,
             false,
         );
         let rows = rows(join).expect("joins");
@@ -741,6 +793,8 @@ mod tests {
             BinaryOp::And,
             matching(&["job"], true, Cardinality::OneToOne),
             false,
+            false,
+            false,
         );
         let rows = rows(join).expect("joins");
         assert_eq!(rows.len(), 1);
@@ -763,6 +817,8 @@ mod tests {
             rhs,
             BinaryOp::Or,
             matching(&["job"], true, Cardinality::OneToOne),
+            false,
+            false,
             false,
         );
         let rows = rows(join).expect("joins");
@@ -798,6 +854,8 @@ mod tests {
             make("b", 10_000),
             BinaryOp::Add,
             matching(&["id"], true, Cardinality::OneToOne),
+            false,
+            false,
             false,
         );
         let rows = rows(join).expect("joins");

@@ -70,9 +70,16 @@ where
         LogicalPlan::Scan(scan) => {
             let raw = scan_operator(scan, source, params)?;
             match scan.window {
-                crate::semantics::time::Window::Instant { lookback_ms } => Ok(Box::new(
-                    InstantLookup::new(raw, grid, lookback_ms)?,
-                )),
+                crate::semantics::time::Window::Instant { lookback_ms } => {
+                    let pinned = scan.at.map(|at| match at {
+                        crate::syntax::expr::At::Absolute(seconds) => seconds * 1000,
+                        crate::syntax::expr::At::Start => params.start_ms,
+                        crate::syntax::expr::At::End => params.end_ms,
+                    });
+                    Ok(Box::new(
+                        InstantLookup::new(raw, grid, lookback_ms)?.with_pinned(pinned),
+                    ))
+                }
                 crate::semantics::time::Window::Range { .. } => Ok(raw),
             }
         }
@@ -168,6 +175,8 @@ where
                 binary.op,
                 binary.matching.clone(),
                 binary.return_bool,
+                is_scalar(&binary.lhs),
+                is_scalar(&binary.rhs),
             )))
         }
         LogicalPlan::Unary(_) => Err(Error::Unsupported(
@@ -180,6 +189,14 @@ where
             "a string literal is only meaningful as a function argument".into(),
         )),
     }
+}
+
+/// True when a plan node is a scalar rather than a one-element vector.
+///
+/// The distinction cannot be read off the data: `sum(x)` has no labels either, and confusing
+/// the two made `avg(foo) - 52` answer with `avg(foo)`.
+fn is_scalar(plan: &LogicalPlan) -> bool {
+    matches!(plan, LogicalPlan::Number(_))
 }
 
 /// The window width under an extrapolation, if there is one.

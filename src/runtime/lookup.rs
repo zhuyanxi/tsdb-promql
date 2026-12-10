@@ -36,6 +36,9 @@ pub struct InstantLookup {
     input: Box<dyn Operator>,
     /// The evaluation timestamps, ascending.
     steps: Vec<i64>,
+    /// When `@ T` pins this read, the time selection happens there while the rows keep the
+    /// query's steps. Prometheus's `@` changes what is read, not when the answer is stamped.
+    pinned_ms: Option<i64>,
     lookback_ms: i64,
     series: Vec<Series>,
     loaded: bool,
@@ -68,11 +71,18 @@ impl InstantLookup {
             steps,
             lookback_ms,
             series: Vec::new(),
+            pinned_ms: None,
             loaded: false,
             step: 0,
             next_series: 0,
             finished: false,
         })
+    }
+
+    /// Pins the selection to `milliseconds`, as `@ T` does.
+    pub fn with_pinned(mut self, milliseconds: Option<i64>) -> Self {
+        self.pinned_ms = milliseconds;
+        self
     }
 
     /// A lookup whose steps come from the query's grid.
@@ -176,10 +186,13 @@ impl Operator for InstantLookup {
         let mut builder = BatchBuilder::with_capacity(BATCH_ROWS);
         while builder.len() < BATCH_ROWS && self.step < self.steps.len() {
             let step = self.steps[self.step];
+            // With `@`, the sample is chosen at the pinned time and the row is still stamped
+            // with the step: an `@` changes what is read, not when the answer is dated.
+            let selection = self.pinned_ms.unwrap_or(step);
             while self.next_series < self.series.len() && builder.len() < BATCH_ROWS {
                 let series = &self.series[self.next_series];
                 self.next_series += 1;
-                let Some((_, kind, value)) = self.sample_at(&series.samples, step) else {
+                let Some((_, kind, value)) = self.sample_at(&series.samples, selection) else {
                     continue;
                 };
                 match kind {
@@ -419,6 +432,27 @@ mod tests {
             .map(|labels| labels[0].1.clone())
             .collect();
         assert_eq!(names, vec!["current"], "the ancient series is absent");
+    }
+
+    #[test]
+    fn a_pinned_time_selects_there_but_stamps_the_step() {
+        // `metric @ 14m`: the sample is chosen at 14m while the row keeps the query's step,
+        // which is what `@` does — it changes what is read, not when the answer is dated.
+        let (cursor, _) = FakeCursor::new(vec![series(
+            "up",
+            vec![(10 * MINUTE, 1.0), (14 * MINUTE, 2.0)],
+        )]);
+        let scan = Box::new(ScanOperator::new(cursor, "scan(up)", 0, 1));
+        let mut operator = InstantLookup::new(scan, vec![20 * MINUTE], 5 * MINUTE)
+            .expect("lookup")
+            .with_pinned(Some(14 * MINUTE));
+        assert_eq!(values(&mut operator), vec![(20 * MINUTE, 2.0)]);
+
+        // Without the pin the window (15m, 20m] holds nothing.
+        let (cursor, _) = FakeCursor::new(vec![series("up", vec![(14 * MINUTE, 2.0)])]);
+        let scan = Box::new(ScanOperator::new(cursor, "scan(up)", 0, 1));
+        let mut operator = InstantLookup::new(scan, vec![20 * MINUTE], 5 * MINUTE).expect("lookup");
+        assert!(values(&mut operator).is_empty());
     }
 
     #[test]
