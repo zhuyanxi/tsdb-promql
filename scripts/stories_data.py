@@ -913,7 +913,7 @@ add(
     in_scope=["三种形态", "gap 语义", "JSON/表格序列化"],
     out_scope=["Arrow IPC 导出（可选）"],
     docs=["`src/value.rs`"],
-    deps=["TSDB-46"], points=3, priority="Highest", sprint="S7",
+    deps=["TSDB-46"], points=3, priority="Highest", sprint="S7", done=True, commit="4817cf8",
 )
 
 

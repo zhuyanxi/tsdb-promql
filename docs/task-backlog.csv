@@ -307,7 +307,7 @@ As SRE / 容量负责人, I want 按分区并行执行，输出按标签排序�
 As 查询引擎开发者, I want 统一组装 instant vector / range matrix / scalar 三种结果并支持序列化, so that 调用方拿到的一致是 Prometheus 的三种形态，而不是内部结构.","- 正常流程: Given instant 查询，When 组装，Then 每个 step 一行
 - 边界条件: Given 全空窗口，When 组装，Then 结果为空而非全 gap
 - 异常与权限: Given 形态不匹配，When 序列化，Then Semantic 错误
-- 非功能要求: Given 100k 行结果，When 序列化，Then 单次分配",Highest,3,EP5,EP5,S7,runtime,TSDB-46,Backlog
+- 非功能要求: Given 100k 行结果，When 序列化，Then 单次分配",Highest,3,EP5,EP5,S7,"runtime,done",TSDB-46,Done
 ,Story,[TSDB-50] LogicalPlan → ExecutionPlan 骨架,,"当前 `TsdbScanExec` 直接实现 `ExecutionPlan`，导致‘不用 DataFusion’在代码里无法表达；调研报告 D2 要求后端可替换。
 
 As 查询引擎开发者, I want 在 feature 打开时把逻辑 IR 降为 DataFusion 计划，关掉时零依赖, so that DataFusion 是可选后端，而不是隐藏的必选项.","- 正常流程: Given feature 关闭，When 编译，Then 依赖树无 datafusion
