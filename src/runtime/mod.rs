@@ -30,9 +30,11 @@
 pub mod aggregate;
 pub mod batch;
 pub mod binary;
+pub mod build;
 pub mod extrapolate;
 pub mod functions;
 pub mod lookup;
+pub mod result;
 pub mod scan;
 pub mod window;
 
@@ -72,12 +74,38 @@ impl Executor {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] until TSDB-41 … TSDB-49 land. The eventual error set
-    /// is the execution half of TSDB-14: cancellation, resource limits and backend
-    /// failures must be distinguishable, not stringly-typed.
+    /// [`Error::Unsupported`]: this entry point has no data source, so it cannot run
+    /// anything. Use [`Executor::execute_query`], which takes one.
     pub fn execute(&self, plan: &LogicalPlan) -> Result<QueryOutput> {
         let _ = plan;
-        Err(Error::placeholder("Executor::execute", "TSDB-41 … TSDB-49"))
+        Err(Error::Unsupported(
+            "execution needs a series source; call `execute_query(analysed, source, shape)`"
+                .into(),
+        ))
+    }
+
+    /// Runs a query end to end: plan, build the operators, drain them, assemble the result.
+    ///
+    /// This is the pipeline the whole crate exists for, and it is four lines long because
+    /// every decision was made earlier: the analyzer rejected what could be rejected, the
+    /// planner decided what to read, and the builder chose the operators.
+    ///
+    /// # Errors
+    ///
+    /// Whatever planning, building, reading or assembling raises — in that order, so a
+    /// caller can tell a bad query from a broken block.
+    pub fn execute_query<'set, S: crate::source::SeriesSource<'set>>(
+        &self,
+        query: &crate::semantics::AnalyzedQuery,
+        source: &S,
+        shape: result::Shape,
+    ) -> Result<result::QueryResult>
+    where
+        S::Cursor: Send + 'static,
+    {
+        let plan = crate::plan::Planner.plan(query)?;
+        let mut operator = build::build(&plan, source, query.params)?;
+        result::assemble(operator.as_mut(), shape)
     }
 }
 
@@ -102,10 +130,12 @@ mod tests {
     }
 
     #[test]
-    fn execution_refuses_before_the_operators_exist() {
+    fn the_source_free_entry_point_says_where_to_go() {
+        // `execute(plan)` cannot run anything: a plan describes what to read, and reading
+        // needs a source. The message names the entry point that has one.
         let error = Executor.execute(&plan()).unwrap_err();
         assert!(error.is_unsupported(), "{error}");
-        assert!(error.to_string().contains("TSDB-41"), "{error}");
+        assert!(error.to_string().contains("execute_query"), "{error}");
     }
 
     #[test]

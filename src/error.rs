@@ -227,6 +227,9 @@ impl Error {
     /// caller (and an integration test) can tell "the compiler is not built yet"
     /// apart from "your query is wrong" without matching on message text.
     #[cfg(feature = "syntax")]
+    // Only the DataFusion lowering still uses this; without that feature the function has
+    // no caller, and an `allow` is honest about why it stays.
+    #[cfg_attr(not(feature = "backend-datafusion"), allow(dead_code))]
     pub(crate) fn placeholder(item: &str, ticket: &str) -> Self {
         Error::Unsupported(format!(
             "{item} is a skeleton placeholder (Jira {ticket}); \

@@ -49,13 +49,44 @@ use std::sync::Arc;
 use tsdb_blockset::{BlockSet, LabelMatcher, MergedSeriesSet, SelectRequest};
 
 use crate::error::{Error, Result};
-use crate::hints::SelectHints;
+pub use crate::hints::SelectHints;
 
 // The boundary this module exists to hold: everything above it — the runtime, the
 // evaluator, the adapters — names these types through `source`, never through
 // `tsdb_blockset`. Re-exporting them here is what makes that possible, and
 // `tests/boundaries.rs` is what keeps anyone from going around it.
 pub use tsdb_blockset::{Cancellation, Labels, QueryStats, Sample, SampleValue, SeriesId};
+/// The storage layer's matcher, re-exported so callers above this seam never name
+/// `tsdb_blockset` themselves.
+pub use tsdb_blockset::LabelMatcher as StorageMatcher;
+
+/// Which comparison a matcher performs, in this crate's vocabulary.
+///
+/// A local enum rather than the parser's: `source` is compiled without the `syntax` feature,
+/// so it cannot name the parser's types, and the storage layer's are none of its business
+/// either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchKind {
+    /// `=`
+    Equal,
+    /// `!=`
+    NotEqual,
+    /// `=~`
+    Regex,
+    /// `!~`
+    NotRegex,
+}
+
+/// Builds a storage matcher without the caller naming the storage layer.
+pub fn storage_matcher(name: &str, kind: MatchKind, value: &str) -> StorageMatcher {
+    let kind = match kind {
+        MatchKind::Equal => tsdb_blockset::MatchType::Equal,
+        MatchKind::NotEqual => tsdb_blockset::MatchType::NotEqual,
+        MatchKind::Regex => tsdb_blockset::MatchType::Regex,
+        MatchKind::NotRegex => tsdb_blockset::MatchType::NotRegex,
+    };
+    StorageMatcher::new(name.to_string(), kind, value.to_string())
+}
 
 /// One series and the samples the query window needs.
 ///
