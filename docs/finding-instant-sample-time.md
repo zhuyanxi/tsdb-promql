@@ -1,6 +1,7 @@
 # 发现：instant 行丢了样本时间，`timestamp()` 因此不可能正确
 
-**状态**：已定位，未修（需要一次模型改动，不是一处补丁）
+**状态**：模型改动已落地（`a` 步骤完成）；`timestamp()` 家族 13 → 11，仍未全绿
+**落地提交**：见 git log 中 "split the step from the sample time"
 **证据**：`target/wrong.tsv` 里 13 条 `timestamp(...)` 用例，全部同一个根因
 
 ## 现象
@@ -49,7 +50,18 @@ builder.push_float(labels, step, value);   // timestamp = 评估步，样本时�
 4. `functions.rs`：`Temporal::Timestamp` 读样本时间、以 `step` 输出；`Map`（`abs` 等）**必须**把输出重新对齐到 `step`——这正是第三条期望的由来；
 5. 其余算子现在把 `batch.timestamp` 当作"步"用，改为 `batch.step().unwrap_or(timestamp)`。
 
-## 为什么没有顺手改
+## 落地后仍差什么
+
+模型改完后，`timestamp(...)` 从 13 条降到 11 条，另外两件事接上才能全绿：
+
+1. `timestamp(metric)` 仍报「1 missing, 1 unexpected」——标签集仍差一处，怀疑与
+   `metric` 系列的 `__name__` 及空标签行的组装有关，需要单独比对一条；
+2. `timestamp(metric @ 11)` 报「1 missing, 0 unexpected」——**结果为空**，说明 `@` 的
+   固定时间在 range 查询路径上仍没走到（`with_pinned` 只在 `Window::Instant` 分支挂上）。
+
+这两条都要先打印一条实际结果再改，不能再靠推理。
+
+## 当初为什么没有顺手改
 
 这不是一处补丁：`step`/`timestamp` 的语义分裂会穿过六个模块，而每个模块的现有测试都断言 `timestamp == step`。改到一半停下，仓库会比现在更糟——半套模型比旧模型更难判断对错。
 

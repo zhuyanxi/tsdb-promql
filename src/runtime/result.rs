@@ -165,7 +165,10 @@ fn format_value(value: f64) -> String {
     }
 }
 
-/// One assembled row: labels, timestamp, value.
+/// One assembled row: labels, the step it belongs to, the value.
+///
+/// The step, not the sample time: a result is a series of values *at steps*, and the time a
+/// sample was taken is what `timestamp()` reads, not what the answer is keyed by.
 type Row = (Vec<(String, String)>, i64, f64);
 
 /// How the caller wants the answer shaped.
@@ -203,7 +206,12 @@ pub fn assemble(operator: &mut dyn Operator, shape: Shape) -> Result<QueryResult
                     )))
                 }
             }
-            rows.push((batch.series(row)?, batch.timestamp(row)?, batch.value(row)?));
+            // A row's step is its x-axis. Rows without one (a scalar, or a source that has
+            // not been looked up yet) fall back to their timestamp.
+            let step = batch
+                .step(row)?
+                .unwrap_or_else(|| batch.timestamp(row).unwrap_or_default());
+            rows.push((batch.series(row)?, step, batch.value(row)?));
         }
     }
     Ok(match shape {

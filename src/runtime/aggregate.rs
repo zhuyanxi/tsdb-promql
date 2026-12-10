@@ -469,9 +469,22 @@ impl Operator for Aggregate {
                             return Some(Err(error));
                         }
                     }
-                    match (batch.series(row), batch.timestamp(row), batch.value(row)) {
-                        (Ok(labels), Ok(step), Ok(value)) => self.rows.push((labels, step, value)),
-                        (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => {
+                    match (
+                        batch.series(row),
+                        batch.step(row).map(|step| step.unwrap_or_default()),
+                        batch.value(row),
+                        batch.timestamp(row),
+                    ) {
+                        (Ok(labels), Ok(step), Ok(value), Ok(timestamp)) => {
+                            // A row from a lookup carries a step; a raw or test row does not,
+                            // and its timestamp is the best available answer.
+                            let step = if step == 0 { timestamp } else { step };
+                            self.rows.push((labels, step, value));
+                        }
+                        (Err(error), _, _, _)
+                        | (_, Err(error), _, _)
+                        | (_, _, Err(error), _)
+                        | (_, _, _, Err(error)) => {
                             self.finished = true;
                             return Some(Err(error));
                         }
@@ -499,7 +512,7 @@ impl Operator for Aggregate {
         while self.position < self.rows.len() && builder.len() < BATCH_ROWS {
             let (labels, step, value) = self.rows[self.position].clone();
             self.position += 1;
-            builder.push_float(labels, step, value);
+            builder.push_computed(labels, step, value);
         }
         Some(builder.finish())
     }

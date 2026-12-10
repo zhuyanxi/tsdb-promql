@@ -238,17 +238,21 @@ impl Operator for Map {
                     if !matches!(batch.value_kind(row), Ok(ValueKind::Float)) {
                         continue;
                     }
-                    match (batch.series(row), batch.timestamp(row), batch.value(row)) {
-                        (Ok(labels), Ok(step), Ok(value)) => {
-                            if !self.empty {
-                                self.rows.push((labels, step, self.function.apply(value)));
-                            }
-                        }
-                        (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => {
-                            self.finished = true;
-                            return Some(Err(error));
-                        }
+                    let (Ok(labels), Ok(timestamp), Ok(value)) =
+                        (batch.series(row), batch.timestamp(row), batch.value(row))
+                    else {
+                        self.finished = true;
+                        return Some(Err(Error::Execution("a map needs readable rows".into())));
+                    };
+                    if self.empty {
+                        continue;
                     }
+                    let step = batch.step(row).ok().flatten().unwrap_or(timestamp);
+                    self.rows.push((
+                        without_metric_name(&labels),
+                        step,
+                        self.function.apply(value),
+                    ));
                 }
             }
             self.loaded = true;
@@ -261,7 +265,7 @@ impl Operator for Map {
         while self.position < self.rows.len() && builder.len() < BATCH_ROWS {
             let (labels, step, value) = self.rows[self.position].clone();
             self.position += 1;
-            builder.push_float(labels, step, value);
+            builder.push_computed(labels, step, value);
         }
         Some(builder.finish())
     }
@@ -532,7 +536,16 @@ impl Operator for WindowFold {
             }
             for ((_, step), (labels, values)) in &self.windows {
                 if let Some(value) = self.fold.fold(values, self.phi) {
-                    self.rows.push((labels.clone(), *step, value));
+                    // A `*_over_time` fold already has its answer; `first_over_time` and
+                    // `last_over_time` are the exceptions that keep the name, and they are
+                    // decided here rather than in the fold.
+                    let keeps_name = matches!(self.fold, Fold::First | Fold::Last);
+                    let labels = if keeps_name {
+                        labels.clone()
+                    } else {
+                        without_metric_name(labels)
+                    };
+                    self.rows.push((labels, *step, value));
                 }
             }
             self.loaded = true;
@@ -545,7 +558,7 @@ impl Operator for WindowFold {
         while self.position < self.rows.len() && builder.len() < BATCH_ROWS {
             let (labels, step, value) = self.rows[self.position].clone();
             self.position += 1;
-            builder.push_float(labels, step, value);
+            builder.push_computed(labels, step, value);
         }
         Some(builder.finish())
     }
@@ -563,6 +576,20 @@ fn extreme_time(points: &[(i64, f64)], better: impl Fn(f64, f64) -> bool) -> f64
         }
     }
     best.0 as f64 / 1000.0
+}
+
+/// The labels a function leaves on its output.
+///
+/// A function computes a *new* value, so the series is no longer the metric it came from:
+/// `abs(metric)` is not `metric`, and `timestamp(metric)` is a number about the sample rather
+/// than the sample. Prometheus drops `__name__` for essentially every function, and the corpus
+/// is the authority for the exceptions (`label_replace` and the sorts keep it).
+fn without_metric_name(labels: &[(String, String)]) -> Vec<(String, String)> {
+    labels
+        .iter()
+        .filter(|(name, _)| name != "__name__")
+        .cloned()
+        .collect()
 }
 
 fn label_key(labels: &[(String, String)]) -> String {
@@ -1083,12 +1110,13 @@ impl Operator for TemporalMap {
                             }
                             match (batch.series(row), batch.timestamp(row), batch.step(row)) {
                                 (Ok(labels), Ok(timestamp), Ok(step)) => {
-                                    // `timestamp()` keeps the series; a date part keeps the
-                                    // labels but the value is the date, not the sample.
-                                    let _ = step;
+                                    // `timestamp(v)` answers when the sample was taken, and the
+                                    // row still belongs to the step. A date part is the same
+                                    // shape: the date of the sample, at the step.
+                                    let step = step.unwrap_or(timestamp);
                                     self.rows.push((
-                                        labels,
-                                        timestamp,
+                                        without_metric_name(&labels),
+                                        step,
                                         self.function.apply(timestamp),
                                     ));
                                 }
@@ -1111,7 +1139,7 @@ impl Operator for TemporalMap {
         while self.position < self.rows.len() && builder.len() < BATCH_ROWS {
             let (labels, step, value) = self.rows[self.position].clone();
             self.position += 1;
-            builder.push_float(labels, step, value);
+            builder.push_computed(labels, step, value);
         }
         Some(builder.finish())
     }

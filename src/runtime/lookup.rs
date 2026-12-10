@@ -192,7 +192,8 @@ impl Operator for InstantLookup {
             while self.next_series < self.series.len() && builder.len() < BATCH_ROWS {
                 let series = &self.series[self.next_series];
                 self.next_series += 1;
-                let Some((_, kind, value)) = self.sample_at(&series.samples, selection) else {
+                let Some((sample_time, kind, value)) = self.sample_at(&series.samples, selection)
+                else {
                     continue;
                 };
                 match kind {
@@ -200,7 +201,14 @@ impl Operator for InstantLookup {
                     // the series is not reported.
                     ValueKind::Stale => continue,
                     ValueKind::Float => {
-                        builder.push_float(series.labels.clone(), step, value.unwrap_or(f64::NAN));
+                        // The row belongs to `step`; its timestamp is when the sample was
+                        // taken. Collapsing the two is what broke `timestamp()`.
+                        builder.push_instant_row(
+                            series.labels.clone(),
+                            step,
+                            *sample_time,
+                            value.unwrap_or(f64::NAN),
+                        );
                     }
                     // Histograms pass through with their encoded bytes; the lookup does not
                     // interpret them.
@@ -311,7 +319,8 @@ mod tests {
         InstantLookup::new(scan, steps, lookback).expect("a lookup")
     }
 
-    fn values(operator: &mut InstantLookup) -> Vec<(i64, f64)> {
+    /// The rows as `(step, sample time, value)` — the three things a lookup decides.
+    fn values(operator: &mut InstantLookup) -> Vec<(i64, i64, f64)> {
         let mut out = Vec::new();
         let mut batches = Vec::new();
         while let Some(batch) = operator.next_batch() {
@@ -319,7 +328,11 @@ mod tests {
         }
         for batch in &batches {
             for row in 0..batch.num_rows() {
-                out.push((batch.timestamp(row).unwrap(), batch.value(row).unwrap()));
+                out.push((
+                    batch.step(row).unwrap().unwrap(),
+                    batch.timestamp(row).unwrap(),
+                    batch.value(row).unwrap(),
+                ));
             }
         }
         out
@@ -333,7 +346,11 @@ mod tests {
             vec![14 * MINUTE],
             5 * MINUTE,
         );
-        assert_eq!(values(&mut operator), vec![(14 * MINUTE, 1.0)]);
+        assert_eq!(
+            values(&mut operator),
+            vec![(14 * MINUTE, 10 * MINUTE, 1.0)],
+            "the row belongs to the query step, the sample time is the sample's"
+        );
     }
 
     #[test]
@@ -355,7 +372,7 @@ mod tests {
             vec![14 * MINUTE],
             5 * MINUTE,
         );
-        assert_eq!(values(&mut operator), vec![(14 * MINUTE, 2.0)]);
+        assert_eq!(values(&mut operator), vec![(14 * MINUTE, 13 * MINUTE, 2.0)]);
     }
 
     #[test]
@@ -446,7 +463,11 @@ mod tests {
         let mut operator = InstantLookup::new(scan, vec![20 * MINUTE], 5 * MINUTE)
             .expect("lookup")
             .with_pinned(Some(14 * MINUTE));
-        assert_eq!(values(&mut operator), vec![(20 * MINUTE, 2.0)]);
+        assert_eq!(
+            values(&mut operator),
+            vec![(20 * MINUTE, 14 * MINUTE, 2.0)],
+            "the sample is chosen at 14m, the row still belongs to the 20m step"
+        );
 
         // Without the pin the window (15m, 20m] holds nothing.
         let (cursor, _) = FakeCursor::new(vec![series("up", vec![(14 * MINUTE, 2.0)])]);

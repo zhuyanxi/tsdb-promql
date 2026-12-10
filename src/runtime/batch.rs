@@ -378,6 +378,40 @@ impl BatchBuilder {
         self.histograms.push(Some(encoded));
     }
 
+    /// Adds one instant row: the value for `step`, taken from a sample at `sample_time`.
+    ///
+    /// Two times, because they can differ: `timestamp()` reports when the sample was taken,
+    /// while the row still belongs to the evaluation step. Keeping only one of them is what
+    /// made `timestamp(metric @ 11)` answer with the query step instead of the sample's 10s.
+    pub fn push_instant_row(
+        &mut self,
+        series: Vec<(String, String)>,
+        step: i64,
+        sample_time: i64,
+        value: f64,
+    ) {
+        self.series.push(series);
+        self.timestamps.push(sample_time);
+        self.steps.push(Some(step));
+        self.kinds.push(ValueKind::Float.tag());
+        self.values.push(Some(value));
+        self.histograms.push(None);
+    }
+
+    /// Adds one row computed at `step`.
+    ///
+    /// A function or an aggregation produces a *new* sample at the evaluation time, which is
+    /// why its sample time and its step are the same: `timestamp(abs(metric @ 11))` answers
+    /// with the step times, not with the 10s the source sample came from.
+    pub fn push_computed(
+        &mut self,
+        series: Vec<(String, String)>,
+        step: i64,
+        value: f64,
+    ) {
+        self.push_instant_row(series, step, step, value);
+    }
+
     /// Adds one row of a matrix: a sample belonging to the window at `step`.
     ///
     /// The sample keeps its own timestamp, so a gap left by a stale marker survives into

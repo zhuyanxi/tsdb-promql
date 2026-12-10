@@ -240,7 +240,13 @@ impl Operator for Extrapolate {
                 let Some(value) = value else {
                     continue;
                 };
-                builder.push_float(labels, step, value);
+                // `rate(x)` is not `x`: the function computed a new value.
+                let labels = labels
+                    .iter()
+                    .filter(|(name, _)| name != "__name__")
+                    .cloned()
+                    .collect();
+                builder.push_computed(labels, step, value);
                 emitted += 1;
             }
             if self.position.1 >= self.series_keys.len() {

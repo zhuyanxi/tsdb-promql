@@ -72,7 +72,7 @@ impl Operator for Scalar {
         while self.position < self.steps.len() && builder.len() < BATCH_ROWS {
             let step = self.steps[self.position];
             self.position += 1;
-            builder.push_float(Vec::new(), step, self.value);
+            builder.push_computed(Vec::new(), step, self.value);
         }
         Some(builder.finish())
     }
@@ -146,11 +146,11 @@ impl BinaryJoin {
                             )))
                         }
                     }
-                    sides[index].push((
-                        batch.series(row)?,
-                        batch.timestamp(row)?,
-                        batch.value(row)?,
-                    ));
+                    // The step, not the sample time: a join aligns series *at steps*.
+                    let step = batch
+                        .step(row)?
+                        .unwrap_or_else(|| batch.timestamp(row).unwrap_or_default());
+                    sides[index].push((batch.series(row)?, step, batch.value(row)?));
                 }
             }
         }
@@ -495,7 +495,7 @@ impl Operator for BinaryJoin {
         while self.position.0 < self.pending.len() && builder.len() < BATCH_ROWS {
             let (labels, step, value) = self.pending[self.position.0].clone();
             self.position.0 += 1;
-            builder.push_float(labels, step, value);
+            builder.push_computed(labels, step, value);
         }
         Some(builder.finish())
     }
