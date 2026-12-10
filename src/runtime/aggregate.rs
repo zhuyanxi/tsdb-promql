@@ -145,7 +145,7 @@ impl Accumulator {
             Accumulator::Values(values) => match op {
                 AggregateOp::Quantile => {
                     let phi = param?;
-                    Some(quantile(values.iter().map(|(_, value)| *value), phi))
+                    Some(quantile_at(values.iter().map(|(_, value)| *value), phi))
                 }
                 _ => None,
             },
@@ -153,8 +153,12 @@ impl Accumulator {
     }
 }
 
-/// Prometheus' quantile over an unsorted slice, interpolating between neighbours.
-fn quantile(values: impl Iterator<Item = f64>, phi: f64) -> f64 {
+/// Prometheus' quantile over an unsorted sequence, interpolating between neighbours.
+///
+/// Shared with `quantile_over_time`: the two differ in what they measure over, not in how a
+/// quantile is computed, and two implementations would disagree on the interpolation rule
+/// sooner or later.
+pub fn quantile_at(values: impl Iterator<Item = f64>, phi: f64) -> f64 {
     let mut sorted: Vec<f64> = values.filter(|value| !value.is_nan()).collect();
     if sorted.is_empty() {
         return f64::NAN;

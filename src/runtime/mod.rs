@@ -31,6 +31,7 @@ pub mod aggregate;
 pub mod batch;
 pub mod binary;
 pub mod extrapolate;
+pub mod functions;
 pub mod lookup;
 pub mod scan;
 pub mod window;

@@ -46,7 +46,7 @@
 //! that pretends to be a rate. The same applies to every other function here.
 
 pub(crate) mod labels;
-pub(crate) mod math;
+pub mod math;
 pub(crate) mod shape;
 
 use promql_rs::ast::FunctionCall;

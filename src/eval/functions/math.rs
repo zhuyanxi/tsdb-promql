@@ -25,7 +25,7 @@ use crate::error::{Error, Result};
 use crate::value::{InstantSample, Value};
 
 /// A `f64 -> f64` function, by PromQL name.
-type Unary = (&'static str, fn(f64) -> f64);
+pub type Unary = (&'static str, fn(f64) -> f64);
 
 /// Unary functions, by PromQL name.
 const UNARY: &[Unary] = &[
@@ -54,8 +54,9 @@ const UNARY: &[Unary] = &[
     ("atanh", f64::atanh),
 ];
 
-/// The unary function names, for the `supported()` list.
-pub(crate) const UNARY_NAMES: &[Unary] = UNARY;
+/// The unary function names, for the `supported()` list — and for the migration test that
+/// holds the runtime's table equal to this one.
+pub const UNARY_NAMES: &[Unary] = UNARY;
 
 /// True when `name` is one of the element-wise functions.
 pub(crate) fn handles(name: &str) -> bool {
