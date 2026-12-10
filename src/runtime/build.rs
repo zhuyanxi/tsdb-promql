@@ -98,7 +98,22 @@ where
             Ok(Box::new(Extrapolate::new(input, kind, range_ms)?))
         }
         LogicalPlan::Call(call) => {
-            let input = build(&call.args[0], source, params)?;
+            // `time()`, `pi()` and `step()` take no arguments at all, so they are settled
+            // before anything reaches for `args[0]`.
+            if let Some(temporal) = Temporal::from_name(&call.func) {
+                if temporal.ignores_samples() {
+                    return Ok(Box::new(TemporalMap::constant(
+                        temporal, grid, params.step_ms,
+                    )));
+                }
+            }
+            let Some(first) = call.args.first() else {
+                return Err(Error::Unsupported(format!(
+                    "{}() has no operator for an empty argument list yet",
+                    call.func
+                )));
+            };
+            let input = build(first, source, params)?;
             if let Some(fold) = Fold::from_name(&call.func) {
                 let phi = match call.args.get(1) {
                     Some(LogicalPlan::Number(value)) => Some(*value),
@@ -106,7 +121,16 @@ where
                 };
                 return Ok(Box::new(WindowFold::new(input, fold, phi)));
             }
-            if let Some(function) = elementwise(&call.func, &[]) {
+            // The parameters are the call's remaining arguments: `round(x, 5)` means five,
+            // and dropping them would answer `round(x, 1)` — right shape, wrong number.
+            let parameters: Vec<f64> = call.args[1..]
+                .iter()
+                .filter_map(|argument| match argument {
+                    LogicalPlan::Number(value) => Some(*value),
+                    _ => None,
+                })
+                .collect();
+            if let Some(function) = elementwise(&call.func, &parameters) {
                 return Ok(Box::new(Map::new(input, function)));
             }
             if let Some(temporal) = Temporal::from_name(&call.func) {
